@@ -15,6 +15,13 @@ All notable changes to this project will be documented in this file.
   that tip cannot be read, as a reverse `start` already did.
 - `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `bcbb04a`
   (RGB 0.11.2-rc.3) and rgb-consensus to `=0.11.2-rc.3`.
+- The release workflow publishes both npm packages as an npm trusted publisher:
+  the `publish-npm` job authenticates with its OIDC token and no npm token is
+  stored. The read-only `npm whoami` check before publishing is gone, since it
+  cannot prove that grant; a missing trusted-publisher entry fails at the first
+  `npm publish`, before either package is out. The workflow checker now accepts
+  `PYPI_TOKEN` as the only secret. Each package needs a trusted-publisher entry
+  on npmjs.com before the next release; `docs/releasing.md` lists the fields.
 
 ### Added
 
