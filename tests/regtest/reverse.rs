@@ -43,6 +43,7 @@ async fn swap(chain: Chain, chain_client: &ChainClient, multi_output: bool) {
         to: chain.to_string(),
         invoice: None,
         invoice_amount: Some(invoice_amount),
+        onchain_amount: None,
         preimage_hash: Some(preimage.sha256),
         description: None,
         description_hash: None,
@@ -50,6 +51,7 @@ async fn swap(chain: Chain, chain_client: &ChainClient, multi_output: bool) {
         address: Some(claim_address.clone()),
         claim_public_key,
         referral_id: None, // Add address signature here.
+        pair_hash: None,
         webhook: None,
     };
 
@@ -84,8 +86,8 @@ async fn swap(chain: Chain, chain_client: &ChainClient, multi_output: bool) {
         SwapScript::reverse_from_swap_resp(chain, &reverse_resp, claim_public_key).unwrap();
     let swap_id = reverse_resp.id.clone();
 
-    ws_api.subscribe_swap(&swap_id).await.unwrap();
     let mut updates = ws_api.updates();
+    ws_api.subscribe_swap(&swap_id).await.unwrap();
 
     next_status(&mut updates, "swap.created").await.unwrap();
 
@@ -97,6 +99,13 @@ async fn swap(chain: Chain, chain_client: &ChainClient, multi_output: bool) {
 
     let lockup_tx = swap_script
         .parse_lockup_transaction(&status.transaction.unwrap())
+        .await
+        .unwrap();
+
+    // A claim reveals the preimage, so the SDK refuses it until the chain
+    // client sees the lockup confirmed (zero-conf is an explicit opt-in).
+    utils::mine_blocks(1).await.unwrap();
+    next_status(&mut updates, "transaction.confirmed")
         .await
         .unwrap();
 
@@ -128,7 +137,7 @@ async fn swap(chain: Chain, chain_client: &ChainClient, multi_output: bool) {
         fee: Fee::Absolute(absolute_fee),
         output_address: claim_address.clone(),
         chain_client,
-        kaleidoswap: &boltz_api_v2,
+        boltz_api: &boltz_api_v2,
         options: Some(options),
     };
 
@@ -141,8 +150,7 @@ async fn swap(chain: Chain, chain_client: &ChainClient, multi_output: bool) {
         .await
         .expect_err("Underpaid script should throw");
 
-    let tx = swap_script
-        .construct_claim(&preimage, params)
+    let tx = construct_claim_when_indexed(&swap_script, &preimage, params)
         .await
         .unwrap();
 
@@ -186,6 +194,7 @@ async fn swap_mrh(chain: Chain, chain_client: &ChainClient) {
         to: chain.to_string(),
         invoice: None,
         invoice_amount: Some(invoice_amount),
+        onchain_amount: None,
         preimage_hash: Some(preimage.sha256),
         description: None,
         description_hash: None,
@@ -193,6 +202,7 @@ async fn swap_mrh(chain: Chain, chain_client: &ChainClient) {
         address: Some(claim_address.clone()),
         claim_public_key,
         referral_id: None, // Add address signature here.
+        pair_hash: None,
         webhook: None,
     };
 
@@ -226,8 +236,8 @@ async fn swap_mrh(chain: Chain, chain_client: &ChainClient) {
         SwapScript::reverse_from_swap_resp(chain, &reverse_resp, claim_public_key).unwrap();
     let swap_id = reverse_resp.id.clone();
 
-    ws_api.subscribe_swap(&swap_id).await.unwrap();
     let mut updates = ws_api.updates();
+    ws_api.subscribe_swap(&swap_id).await.unwrap();
 
     next_status(&mut updates, "swap.created").await.unwrap();
 
@@ -266,7 +276,9 @@ async fn swap_mrh(chain: Chain, chain_client: &ChainClient) {
 mod hidden_lockup {
     use kaleidoswap::error::Error;
     use kaleidoswap::network::electrum::{ElectrumBitcoinClient, ElectrumLiquidClient};
-    use kaleidoswap::network::{BitcoinChain, BitcoinClient, LiquidChain, LiquidClient};
+    use kaleidoswap::network::{
+        BitcoinChain, BitcoinClient, LiquidChain, LiquidClient, OutputStatus,
+    };
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
@@ -305,6 +317,18 @@ mod hidden_lockup {
             self.inner.broadcast_tx(signed_tx).await
         }
 
+        async fn get_tip_height(&self) -> Result<u32, Error> {
+            self.inner.get_tip_height().await
+        }
+
+        async fn get_output_status(
+            &self,
+            outpoint: &bitcoin::OutPoint,
+            script_pubkey: &bitcoin::Script,
+        ) -> Result<Option<OutputStatus>, Error> {
+            self.inner.get_output_status(outpoint, script_pubkey).await
+        }
+
         fn network(&self) -> BitcoinChain {
             self.inner.network()
         }
@@ -317,14 +341,14 @@ mod hidden_lockup {
 
     #[macros::async_trait]
     impl LiquidClient for HiddenLiquid {
-        async fn get_address_utxo(
+        async fn get_address_utxos(
             &self,
             address: &elements::Address,
-        ) -> Result<Option<(elements::OutPoint, elements::TxOut)>, Error> {
+        ) -> Result<Vec<(elements::OutPoint, elements::TxOut)>, Error> {
             if !self.visible.load(Ordering::SeqCst) {
-                return Ok(None);
+                return Ok(Vec::new());
             }
-            self.inner.get_address_utxo(address).await
+            self.inner.get_address_utxos(address).await
         }
 
         async fn get_genesis_hash(&self) -> Result<elements::BlockHash, Error> {
@@ -339,6 +363,18 @@ mod hidden_lockup {
             self.inner.broadcast_tx(signed_tx).await
         }
 
+        async fn get_tip_height(&self) -> Result<u32, Error> {
+            self.inner.get_tip_height().await
+        }
+
+        async fn get_output_status(
+            &self,
+            outpoint: &elements::OutPoint,
+            script_pubkey: &elements::Script,
+        ) -> Result<Option<OutputStatus>, Error> {
+            self.inner.get_output_status(outpoint, script_pubkey).await
+        }
+
         fn network(&self) -> LiquidChain {
             self.inner.network()
         }
@@ -350,8 +386,8 @@ mod hidden_lockup {
 /// lockup; once the client sees it, the same claim goes through.
 #[cfg(feature = "electrum")]
 async fn claim_waits_for_own_lockup(chain: Chain) {
-    use kaleidoswap::network::electrum::{ElectrumBitcoinClient, ElectrumLiquidClient};
     use hidden_lockup::{HiddenBitcoin, HiddenLiquid};
+    use kaleidoswap::network::electrum::{ElectrumBitcoinClient, ElectrumLiquidClient};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let visible = Arc::new(AtomicBool::new(false));
@@ -379,6 +415,7 @@ async fn claim_waits_for_own_lockup(chain: Chain) {
         to: chain.to_string(),
         invoice: None,
         invoice_amount: Some(100000),
+        onchain_amount: None,
         preimage_hash: Some(preimage.sha256),
         description: None,
         description_hash: None,
@@ -387,6 +424,7 @@ async fn claim_waits_for_own_lockup(chain: Chain) {
         claim_public_key,
         referral_id: None,
         webhook: None,
+        pair_hash: None,
     };
 
     let boltz_api_v2 = create_boltz_api();
@@ -414,6 +452,14 @@ async fn claim_waits_for_own_lockup(chain: Chain) {
         .await
         .unwrap();
 
+    // A claim reveals the preimage, so the SDK refuses it until the chain
+    // client sees the lockup confirmed. Confirm it first, so the only thing
+    // the first attempt below can trip on is the hidden lockup.
+    utils::mine_blocks(1).await.unwrap();
+    next_status(&mut updates, "transaction.confirmed")
+        .await
+        .unwrap();
+
     let claim_address = utils::generate_address(chain).await.unwrap();
     let params = SwapTransactionParams {
         swap_id: swap_id.clone(),
@@ -421,7 +467,7 @@ async fn claim_waits_for_own_lockup(chain: Chain) {
         fee: Fee::Absolute(200),
         output_address: claim_address,
         chain_client: &chain_client,
-        kaleidoswap: &boltz_api_v2,
+        boltz_api: &boltz_api_v2,
         options: None,
     };
 
@@ -460,9 +506,9 @@ async fn claim_waits_for_own_lockup(chain: Chain) {
 #[serial]
 #[cfg(feature = "electrum")]
 async fn bitcoin_v2_reverse_claim_waits_for_confirmation() {
-    use boltz_client::network::electrum::ElectrumBitcoinClient;
-    use boltz_client::network::BitcoinClient;
-    use boltz_client::{BtcSwapScript, BtcSwapTx};
+    use kaleidoswap::network::electrum::ElectrumBitcoinClient;
+    use kaleidoswap::network::BitcoinClient;
+    use kaleidoswap::{BtcSwapScript, BtcSwapTx};
 
     setup_logger();
     let chain: Chain = BTC_CHAIN.into();
@@ -480,6 +526,7 @@ async fn bitcoin_v2_reverse_claim_waits_for_confirmation() {
         to: chain.to_string(),
         invoice: None,
         invoice_amount: Some(100000),
+        onchain_amount: None,
         preimage_hash: Some(preimage.sha256),
         description: None,
         description_hash: None,
@@ -487,6 +534,7 @@ async fn bitcoin_v2_reverse_claim_waits_for_confirmation() {
         address: None,
         claim_public_key,
         referral_id: None,
+        pair_hash: None,
         webhook: None,
     };
 
@@ -544,7 +592,7 @@ async fn bitcoin_v2_reverse_claim_waits_for_confirmation() {
             Err(e) if attempts < 10 => {
                 log::debug!("Confirmation not indexed yet: {e:?}");
                 attempts += 1;
-                boltz_client::util::sleep(super::WAIT_TIME).await;
+                kaleidoswap::util::sleep(super::WAIT_TIME).await;
             }
             Err(e) => panic!("claim failed once the lockup confirmed: {e:?}"),
         }
