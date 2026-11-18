@@ -1,0 +1,16 @@
+{
+  "name": "kaleidoswap-examples",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Runnable examples for kaleidoswap.",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "kaleidoswap": "file:.."
+  },
+  "devDependencies": {
+    "typescript": "^5"
+  }
+}
