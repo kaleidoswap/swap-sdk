@@ -1,7 +1,7 @@
-use boltz_client::network::electrum::{ElectrumBitcoinClient, ElectrumLiquidClient};
-use boltz_client::network::esplora::{EsploraBitcoinClient, EsploraLiquidClient};
-use boltz_client::network::{BitcoinChain, Chain, LiquidChain, Network};
-use boltz_client::swaps::ChainClient as CoreClient;
+use kaleidoswap::network::electrum::{ElectrumBitcoinClient, ElectrumLiquidClient};
+use kaleidoswap::network::esplora::{EsploraBitcoinClient, EsploraLiquidClient};
+use kaleidoswap::network::{BitcoinChain, Chain, LiquidChain, Network};
+use kaleidoswap::swaps::ChainClient as CoreClient;
 
 use crate::boltz::Error;
 use crate::swap::BtcLikeTransaction;

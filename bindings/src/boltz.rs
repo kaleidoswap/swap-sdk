@@ -1,15 +1,15 @@
 use bitcoin::hashes::sha256;
 use bitcoin::key::PublicKey;
-use boltz_client::boltz::{
+use kaleidoswap::boltz::{
     self, BoltzWsConfig, ChainSwapDetails, CreateChainResponse, CreateReverseResponse, Side,
 };
-use boltz_client::boltz::{
+use kaleidoswap::boltz::{
     ChannelInfo, FailureReasonIncorrectAmounts, SubSwapStates, SwapStatus, TransactionInfo,
 };
-use boltz_client::error::Error as CoreError;
-use boltz_client::network::{Chain, Network};
-use boltz_client::swaps::boltz::*;
-use boltz_client::util::secrets::Preimage;
+use kaleidoswap::error::Error as CoreError;
+use kaleidoswap::network::{Chain, Network};
+use kaleidoswap::swaps::boltz::*;
+use kaleidoswap::util::secrets::Preimage;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -214,9 +214,9 @@ pub struct SwapStatus {
     pub id: String,
     pub status: String,
     pub zero_conf_rejected: Option<bool>,
-    pub transaction: Option<boltz_client::boltz::TransactionInfo>,
+    pub transaction: Option<kaleidoswap::boltz::TransactionInfo>,
     pub failure_reason: Option<String>,
-    pub failure_details: Option<boltz_client::boltz::FailureReasonIncorrectAmounts>,
+    pub failure_details: Option<kaleidoswap::boltz::FailureReasonIncorrectAmounts>,
     pub channel_info: Option<ChannelInfo>,
 }
 

@@ -7,11 +7,11 @@ use bitcoin::secp256k1::Secp256k1;
 use bitcoin::{Amount, OutPoint, TxOut};
 use bitcoind::bitcoincore_rpc::json::{AddressType, ScanTxOutRequest};
 use bitcoind::bitcoincore_rpc::RpcApi;
-use boltz_client::boltz::{SwapTxKind, SwapType};
-use boltz_client::fees::Fee;
-use boltz_client::network::{BitcoinChain, LiquidChain};
-use boltz_client::util::secrets::Preimage;
-use boltz_client::{BtcSwapScript, BtcSwapTx, LBtcSwapScript, LBtcSwapTx};
+use kaleidoswap::boltz::{SwapTxKind, SwapType};
+use kaleidoswap::fees::Fee;
+use kaleidoswap::network::{BitcoinChain, LiquidChain};
+use kaleidoswap::util::secrets::Preimage;
+use kaleidoswap::{BtcSwapScript, BtcSwapTx, LBtcSwapScript, LBtcSwapTx};
 use elements::Address;
 
 mod test_framework;

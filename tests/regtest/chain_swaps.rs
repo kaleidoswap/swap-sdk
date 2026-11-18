@@ -3,19 +3,19 @@ use crate::regtest::WAIT_TIME;
 use crate::utils;
 use bitcoin::key::rand::thread_rng;
 use bitcoin::PublicKey;
-use boltz_client::boltz::BoltzApiClientV2;
-use boltz_client::boltz::BoltzWsConfig;
-use boltz_client::boltz::CreateChainRequest;
-use boltz_client::boltz::Side;
-use boltz_client::boltz::BOLTZ_REGTEST;
-use boltz_client::fees::Fee;
-use boltz_client::network::Chain;
-use boltz_client::swaps::ChainClient;
-use boltz_client::swaps::SwapScript;
-use boltz_client::swaps::{SwapTransactionParams, TransactionOptions};
-use boltz_client::util::{secrets::Preimage, setup_logger, sleep};
-use boltz_client::Keypair;
-use boltz_client::Secp256k1;
+use kaleidoswap::boltz::BoltzApiClientV2;
+use kaleidoswap::boltz::BoltzWsConfig;
+use kaleidoswap::boltz::CreateChainRequest;
+use kaleidoswap::boltz::Side;
+use kaleidoswap::boltz::BOLTZ_REGTEST;
+use kaleidoswap::fees::Fee;
+use kaleidoswap::network::Chain;
+use kaleidoswap::swaps::ChainClient;
+use kaleidoswap::swaps::SwapScript;
+use kaleidoswap::swaps::{SwapTransactionParams, TransactionOptions};
+use kaleidoswap::util::{secrets::Preimage, setup_logger, sleep};
+use kaleidoswap::Keypair;
+use kaleidoswap::Secp256k1;
 use serial_test::serial;
 use std::sync::Arc;
 
@@ -205,7 +205,7 @@ async fn v2_chain(chain_client: &ChainClient, underpay: bool, from: Chain, to: C
                     .with_additional_outputs(additional_outputs.clone()),
             ),
             chain_client,
-            boltz_client: &boltz_api_v2,
+            kaleidoswap: &boltz_api_v2,
         };
 
         claim_details.amount -= 10;
@@ -274,7 +274,7 @@ async fn refund_v2_chain(
             fee: Fee::Absolute(absolute_fees),
             swap_id: swap_id.clone(),
             chain_client,
-            boltz_client: &boltz_api_v2,
+            kaleidoswap: &boltz_api_v2,
             options: None,
         })
         .await

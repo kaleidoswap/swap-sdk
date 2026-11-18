@@ -3,14 +3,14 @@ import asyncio
 from common import *
 
 
-async def swap(from_chain: boltz_client.Chain, refund: bool):
+async def swap(from_chain: kaleidoswap.Chain, refund: bool):
     ws_client = boltz_api.ws()
 
-    key_pair = boltz_client.KeyPair()
+    key_pair = kaleidoswap.KeyPair()
 
     invoice = await new_invoice(50000)
 
-    request = boltz_client.CreateSubmarineRequest(
+    request = kaleidoswap.CreateSubmarineRequest(
         _from=from_chain,
         to=btc_chain,
         invoice=invoice,
@@ -18,7 +18,7 @@ async def swap(from_chain: boltz_client.Chain, refund: bool):
     )
 
     swap_response = await boltz_api.create_swap(request)
-    swap_script = boltz_client.SwapScript.from_submarine(
+    swap_script = kaleidoswap.SwapScript.from_submarine(
         from_chain, swap_response, key_pair.public()
     )
     swap_id = swap_response.id
@@ -49,13 +49,13 @@ async def swap(from_chain: boltz_client.Chain, refund: bool):
         refund_address = await getnewaddress(from_chain)
 
         tx = await swap_script.construct_refund(
-            boltz_client.SwapTransactionParams(
+            kaleidoswap.SwapTransactionParams(
                 output_address=refund_address,
-                fee=boltz_client.Fee.ABSOLUTE(200),
+                fee=kaleidoswap.Fee.ABSOLUTE(200),
                 swap_id=swap_id,
                 keys=key_pair,
                 chain_client=chain_client,
-                boltz_client=boltz_api,
+                kaleidoswap=boltz_api,
             )
         )
 
