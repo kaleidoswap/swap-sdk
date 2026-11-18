@@ -4,6 +4,7 @@ pub mod boltz;
 pub mod corridor;
 pub mod fees;
 pub mod kaleido;
+pub mod kaleidoswap;
 pub mod liquid;
 pub mod magic_routing;
 mod restore;
@@ -17,6 +18,6 @@ mod wrappers;
 pub use liquid::{FundedLiquidPset, LiquidOutputSecrets, LiquidPsetTemplate, PreparedLiquidSpend};
 pub use rgb::{
     ColoredRgbPsbt, FinalizedRgbSpend, PreparedRgbSpend, RgbAllocation, RgbHtlcContext, RgbLock,
-    RgbPsbtTemplate, RgbSpendFunding,
+    RgbLockConsignment, RgbPsbtTemplate, RgbSpendFunding,
 };
 pub use wrappers::*;
