@@ -1,3 +1,10 @@
 __pycache__
 *.so
-kaleidoswap.py
+*.dylib
+*.dll
+.venv
+dist
+# Legacy top-level output from the pre-Maturin build.
+/kaleidoswap.py
+kaleidoswap/kaleidoswap/kaleidoswap.py
+kaleidoswap/kaleidoswap/__init__.py

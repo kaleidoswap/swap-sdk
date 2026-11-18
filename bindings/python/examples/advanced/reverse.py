@@ -19,7 +19,7 @@ chain_client = kaleidoswap.ChainClient(
 async def main():
     # Initialize the Boltz API client
     network = kaleidoswap.Network.REGTEST
-    boltz_api = kaleidoswap.BoltzApiClientV2.default(network)
+    boltz_api = kaleidoswap.SwapClient.default(network)
 
     to_chain = kaleidoswap.btc_chain_from_network(network)
 
@@ -63,8 +63,8 @@ async def main():
     asyncio.create_task(ws_client.run_ws_loop())
 
     # Monitor the swap status via WebSocket
-    await ws_client.subscribe_swap(swap_id)
     updates = ws_client.updates()
+    await ws_client.subscribe_swap(swap_id)
     while True:
         update = await updates.next()
         status = update.status
@@ -87,17 +87,26 @@ async def main():
                 chain=to_chain, reverse_response=response, our_pubkey=key_pair.public()
             )
 
-            tx = await swap_script.construct_claim(
-                preimage,
-                kaleidoswap.SwapTransactionParams(
+            def claim_params(cooperative):
+                return kaleidoswap.SwapTransactionParams(
                     swap_id=swap_id,
                     keys=key_pair,
                     fee=kaleidoswap.Fee.ABSOLUTE(200),
                     output_address=claim_address,
                     chain_client=chain_client,
-                    kaleidoswap=boltz_api,
-                ),
-            )
+                    boltz_api=boltz_api,
+                    options=kaleidoswap.TransactionOptions(cooperative=cooperative),
+                )
+
+            # Cooperative first. The script path needs nothing from the maker,
+            # so any failure of the cooperative claim falls back to it.
+            try:
+                tx = await swap_script.construct_claim(preimage, claim_params(True))
+            except Exception as error:
+                print(
+                    f"Cooperative claim unavailable ({error}); claiming by script path"
+                )
+                tx = await swap_script.construct_claim(preimage, claim_params(False))
 
             print("Transaction signed, broadcasting...")
             tx_id = await chain_client.broadcast_tx(tx)

@@ -18,7 +18,7 @@ chain_client = kaleidoswap.ChainClient(
 
 async def main():
     # Initialize the Boltz API client
-    boltz_api = kaleidoswap.BoltzApiClientV2.default(network)
+    boltz_api = kaleidoswap.SwapClient.default(network)
 
     btc_chain = kaleidoswap.btc_chain_from_network(network)
     lbtc_chain = kaleidoswap.lbtc_chain_from_network(network)
@@ -84,8 +84,8 @@ async def main():
     )
 
     # Monitor the swap status via WebSocket
-    await ws_client.subscribe_swap(swap_id)
     updates = ws_client.updates()
+    await ws_client.subscribe_swap(swap_id)
     while True:
         update = await updates.next()
         status = update.status
@@ -120,7 +120,7 @@ async def main():
                 swap_id=swap_id,
                 keys=claim_keys,
                 chain_client=chain_client,
-                kaleidoswap=boltz_api,
+                boltz_api=boltz_api,
                 options=kaleidoswap.TransactionOptions(
                     chain_claim=kaleidoswap.ChainClaim(
                         keys=refund_keys, lockup_script=lockup_script
@@ -154,7 +154,7 @@ async def main():
                 swap_id=swap_id,
                 keys=refund_keys,
                 chain_client=chain_client,
-                kaleidoswap=boltz_api,
+                boltz_api=boltz_api,
             )
 
             refund_tx = await lockup_script.construct_refund(refund_params)

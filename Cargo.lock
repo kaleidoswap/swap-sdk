@@ -255,6 +255,7 @@ dependencies = [
  "async-trait",
  "bitcoin",
  "elements",
+ "hex",
  "kaleidoswap",
  "serde_json",
  "serial_test",
