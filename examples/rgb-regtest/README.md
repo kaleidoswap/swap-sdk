@@ -1,6 +1,6 @@
 # SDK + rgb-lib live swaps on regtest
 
-This native example exercises the SDK against maker `250a612` (maker PR #1074,
+This native example exercises the SDK against maker `5c6a951` (maker PR #1074,
 until it merges) and rgb-lib `5e0297b` (kaleidoswap/rgb-lib `next/0.11.2-rc.2`,
 the fork merged onto upstream master `f4971e0`, 0.11.2-rc.2). Bitcoin Core, Esplora, RGB consignments, SQLite wallet state,
 PostgreSQL, the maker daemon and both Lightning nodes are real. A local gRPC
@@ -25,13 +25,13 @@ the bootstrap's inventory transfer to the maker wallet.
 
 Requirements: Docker Compose, OpenSSL, Rust 1.96, a native maker binary with
 `ldk-server`, and the pinned LDK server Docker image. From a **separate** maker
-checkout at `250a612e10aa33d5a3ba301836b9b03a7f2e819f`:
+checkout at `5c6a95197cc9edd7e97edb101dc5f28f5d56e255`:
 
 ```sh
 git clone https://github.com/kaleidoswap/kaleidoswap-maker-rs.git maker-rgb-regtest
 cd maker-rgb-regtest
-git checkout --detach 250a612e10aa33d5a3ba301836b9b03a7f2e819f
-cargo +1.96.0 build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server
+git checkout --detach 5c6a95197cc9edd7e97edb101dc5f28f5d56e255
+cargo +1.96.0 build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 docker build -f e2e/Dockerfile.ldk-server -t km-e2e/ldk-server:pinned .
 ```
 
@@ -42,9 +42,15 @@ The LDK Dockerfile pins `86ca54259b35be612e070d1123a0646d0ac0b389`, including
 support for the final CLTV delta on hold invoices. Set the maker binary's
 **absolute** path, then from the SDK checkout:
 
+The fresh database needs the maker's schema before `bootstrap`, and the maker
+accepts the example's single deterministic price source only with
+`MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST`:
+
 ```sh
 export RGB_MAKER_BIN=/absolute/path/to/maker/target/debug/kaleidoswap-maker
+export MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST=true
 examples/rgb-regtest/regtest.sh up
+MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
 cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- bootstrap
 cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- run
 ```
@@ -91,7 +97,9 @@ state, build the TypeScript package and the wallet bridge, then run:
 npm --prefix typescript-sdk run build
 cargo +1.96.0 build --manifest-path examples/rgb-regtest/Cargo.toml --locked
 examples/rgb-regtest/regtest.sh up
+MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
 examples/rgb-regtest/target/debug/rgb-sdk-regtest bootstrap
+MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST=true \
 RGB_MAKER_REVISION=$(git -C /absolute/path/to/maker rev-parse HEAD) \
 RGB_SDK_REVISION=$(git rev-parse HEAD) \
 node examples/rgb-regtest/ts-run.ts
@@ -233,7 +241,7 @@ Build the native components from the coordinated branches:
 ```sh
 cargo +1.96.0 build --manifest-path examples/rgb-regtest/Cargo.toml
 # In the companion maker checkout:
-# cargo +1.96.0 build -p maker-bin --bin kaleidoswap-maker --features ldk-server
+# cargo +1.96.0 build -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 make wasm-pack-build
 cd typescript-sdk && npm run build && cd ..
 RGB_MAKER_BIN=/path/to/kaleidoswap-maker examples/rgb-regtest/target/debug/rgb-sdk-regtest serve

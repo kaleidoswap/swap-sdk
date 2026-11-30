@@ -11,7 +11,7 @@ on:
       maker_ref:
         description: kaleidoswap-maker-rs revision to build the maker and LDK image from
         required: true
-        default: 250a612e10aa33d5a3ba301836b9b03a7f2e819f
+        default: 5c6a95197cc9edd7e97edb101dc5f28f5d56e255
 
 permissions:
   contents: read
@@ -64,7 +64,7 @@ jobs:
       # from this repository's root (1.88), names it explicitly.
       - name: Build the maker daemon
         working-directory: maker
-        run: cargo build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server
+        run: cargo build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
       - name: Build the pinned LDK server image
         working-directory: maker
         run: docker build -f e2e/Dockerfile.ldk-server -t "${RGB_LDK_IMAGE}" .
@@ -77,6 +77,10 @@ jobs:
         run: cargo "+${NATIVE_RUST_VERSION}" build --manifest-path examples/rgb-regtest/Cargo.toml --locked
       - name: Start the regtest stack
         run: examples/rgb-regtest/regtest.sh up
+      - name: Apply the maker schema to the fresh regtest database
+        env:
+          MAKER_DATABASE__URL: postgres://postgres:postgres@127.0.0.1:25433/maker
+        run: maker/target/debug/kaleidoswap-maker --migrate
       - name: Bootstrap wallets, asset and channel
         env:
           RGB_MAKER_BIN: ${{ github.workspace }}/maker/target/debug/kaleidoswap-maker
@@ -84,6 +88,9 @@ jobs:
       - name: Run the TypeScript swaps
         env:
           RGB_MAKER_BIN: ${{ github.workspace }}/maker/target/debug/kaleidoswap-maker
+          # The example supplies one deterministic price stream; the maker
+          # accepts that only on regtest with this option.
+          MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST: "true"
         run: |
           RGB_MAKER_REVISION="$(git -C maker rev-parse HEAD)" \
           RGB_SDK_REVISION="$(git rev-parse HEAD)" \
