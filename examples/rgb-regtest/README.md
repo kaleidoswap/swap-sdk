@@ -1,7 +1,7 @@
 # SDK + rgb-lib live swaps on regtest
 
 This native example exercises the SDK against maker `250a612` (maker PR #1074,
-until it merges) and rgb-lib `b3405cb` (kaleidoswap/rgb-lib `next/0.11.2-rc.2`,
+until it merges) and rgb-lib `5e0297b` (kaleidoswap/rgb-lib `next/0.11.2-rc.2`,
 the fork merged onto upstream master `f4971e0`, 0.11.2-rc.2). Bitcoin Core, Esplora, RGB consignments, SQLite wallet state,
 PostgreSQL, the maker daemon and both Lightning nodes are real. A local gRPC
 price feed supplies BTC/USDT quotes at 100000 plus 0.000001 per tick. This
@@ -227,7 +227,7 @@ the recorded report is evidence of that run, not an SDK unit-test fixture.
 The cooperative refund example attaches to an existing `serve` supervisor and
 wallets, and exercises the same authenticated submarine `/refund` endpoint.
 It requires the companion maker and the rgb-lib `validate_htlc_spend` addition,
-pinned by the wallet bridge at `b3405cbf59cf417985308fb013b0f3305aeda1d2`; the maker uses its own locked dependency.
+pinned by the wallet bridge at `5e0297baf368a6d1280964830d56ff769de501b5`; the maker uses its own locked dependency.
 Build the native components from the coordinated branches:
 
 ```sh

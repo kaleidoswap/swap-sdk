@@ -84,7 +84,7 @@ const client = new SwapClient(maker, 30n);
 const report: Record<string, any> = {
   makerRevision: process.env.RGB_MAKER_REVISION,
   sdkRevision: process.env.RGB_SDK_REVISION,
-  rgbLibRevision: 'b3405cbf59cf417985308fb013b0f3305aeda1d2',
+  rgbLibRevision: '5e0297baf368a6d1280964830d56ff769de501b5',
   network: 'regtest', bindings: 'TypeScript facade + WebAssembly',
 };
 try {
