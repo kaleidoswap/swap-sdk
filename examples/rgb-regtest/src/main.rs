@@ -115,7 +115,8 @@ async fn bootstrap() -> Result<()> {
             public_key: invoice.public_key,
             encryption: invoice.encryption,
             expiration_timestamp: invoice.expiration_timestamp,
-        }
+        },
+        Some(PROXY.into())
     ))?;
     mine(1).await?;
     wait_balance(&mut maker, mo, &asset, INVENTORY).await?;

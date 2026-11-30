@@ -18,11 +18,15 @@ use rgb_lib::{
 use serde_json::json;
 use std::{collections::HashMap, str::FromStr};
 
+/// `sender_endpoint` is the sender's own proxy, which proxy protocol 1.0
+/// requires on a send to a recipient's transport endpoints; `None` for an
+/// out-of-band send.
 pub fn send(
     wallet: &mut Wallet,
     online: Online,
     asset: &str,
     recipient: Recipient,
+    sender_endpoint: Option<String>,
 ) -> Result<String> {
     Ok(wallet
         .send(
@@ -32,7 +36,7 @@ pub fn send(
             2,
             1,
             now() + 3600,
-            None,
+            sender_endpoint,
             None,
         )?
         .txid)
@@ -56,6 +60,7 @@ pub fn lock(wallet: &mut Wallet, online: Online, instructions: &RgbLock) -> Resu
             encryption: Encryption::Unsupported,
             expiration_timestamp: None,
         },
+        None,
     )
 }
 /// The lock's consignment and HTLC output, for the maker's
