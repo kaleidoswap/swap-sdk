@@ -84,6 +84,26 @@ fn absent_because(error: &Error) -> Option<&'static str> {
         Error::HTTP(e) if e.is_timeout() => Some("timeout"),
         Error::HTTP(e) if e.is_body() || e.is_decode() => Some("body"),
         Error::HTTP(_) => Some("other"),
+        // An auth wall in front of the API, not the API: a `401` or `403`
+        // whose body is not a JSON object. Every API these tests drive — Boltz
+        // and the KaleidoSwap maker alike — reports its own errors as a JSON
+        // object, so a bare-text refusal came from a proxy that never let the
+        // request through, and there is no response of the API's to judge.
+        //
+        // Since Boltz suspended its swap service on 2026-08-03,
+        // `api.boltz.exchange` first refused connections (which skipped) and
+        // now has traefik answering every path, a plain `curl` included, with
+        // `401`, `www-authenticate: Basic realm="traefik"` and the text body
+        // `401 Unauthorized`.
+        //
+        // Deliberately narrow. A JSON-object `401`/`403` is the API itself
+        // refusing this crate — a missing header, a changed auth contract —
+        // and still fails, as does every other status.
+        Error::HTTPStatusNotSuccess(status, body)
+            if matches!(status.as_u16(), 401 | 403) && !body.is_object() =>
+        {
+            Some("auth-wall")
+        }
         #[cfg(feature = "electrum")]
         Error::Electrum(e) => electrum_absent_because(e),
         _ => None,
@@ -153,5 +173,50 @@ fn io_kind(error: &std::io::Error) -> &'static str {
         // detail printed beside the kind still says "failed to lookup address
         // information", so the skip line stays readable without this guessing.
         _ => "other",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::absent_because;
+    use crate::error::Error;
+    use reqwest::StatusCode;
+    use serde_json::{json, Value};
+
+    fn status(code: u16, body: Value) -> Error {
+        Error::HTTPStatusNotSuccess(StatusCode::from_u16(code).unwrap(), body)
+    }
+
+    /// What `api.boltz.exchange` returns since traefik took over the host: the
+    /// text body `parse_value` keeps as a JSON string.
+    #[test]
+    fn a_text_401_or_403_is_an_auth_wall_and_skips() {
+        let wall = || Value::String("401 Unauthorized".to_string());
+        assert_eq!(absent_because(&status(401, wall())), Some("auth-wall"));
+        assert_eq!(absent_because(&status(403, wall())), Some("auth-wall"));
+        assert_eq!(
+            absent_because(&status(401, Value::String(String::new()))),
+            Some("auth-wall")
+        );
+    }
+
+    /// The API refusing this crate in its own words is an answer, and fails.
+    #[test]
+    fn a_json_401_or_403_is_the_api_answering_and_fails() {
+        let api = || json!({ "error": "unauthorized" });
+        assert_eq!(absent_because(&status(401, api())), None);
+        assert_eq!(absent_because(&status(403, api())), None);
+    }
+
+    /// Only the auth statuses: any other rejection still fails, text body or
+    /// not.
+    #[test]
+    fn other_statuses_still_fail() {
+        for code in [400, 404, 429, 500, 502, 503] {
+            let text = Value::String("Bad Gateway".to_string());
+            assert_eq!(absent_because(&status(code, text)), None, "{code}");
+            let api = json!({ "error": "nope" });
+            assert_eq!(absent_because(&status(code, api)), None, "{code}");
+        }
     }
 }
