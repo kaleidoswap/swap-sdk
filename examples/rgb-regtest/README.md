@@ -1,7 +1,7 @@
 # SDK + rgb-lib live swaps on regtest
 
-This native example exercises the SDK against maker `190a0db` (maker PR #1074,
-until it merges) and rgb-lib `3eb09ae` (kaleidoswap/rgb-lib `ks/dev`, the merge
+This native example exercises the SDK against maker `a865711` (kaleidoswap-maker-rs
+`dev`, the merge of maker PR #1074) and rgb-lib `3eb09ae` (kaleidoswap/rgb-lib `ks/dev`, the merge
 of #43: the fork merged onto upstream master `f4971e0`, 0.11.2-rc.2). Bitcoin Core, Esplora, RGB consignments, SQLite wallet state,
 PostgreSQL, the maker daemon and both Lightning nodes are real. A local gRPC
 price feed supplies BTC/USDT quotes at 100000 plus 0.000001 per tick. This
@@ -25,12 +25,12 @@ the bootstrap's inventory transfer to the maker wallet.
 
 Requirements: Docker Compose, OpenSSL, Rust 1.96, a native maker binary with
 `ldk-server`, and the pinned LDK server Docker image. From a **separate** maker
-checkout at `190a0db63e04812605f977e9f002e90a754ee050`:
+checkout at `a865711e19b8431150168173129770b26d14ab15`:
 
 ```sh
 git clone https://github.com/kaleidoswap/kaleidoswap-maker-rs.git maker-rgb-regtest
 cd maker-rgb-regtest
-git checkout --detach 190a0db63e04812605f977e9f002e90a754ee050
+git checkout --detach a865711e19b8431150168173129770b26d14ab15
 cargo +1.96.0 build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 docker build -f e2e/Dockerfile.ldk-server -t km-e2e/ldk-server:pinned .
 ```
@@ -38,7 +38,7 @@ docker build -f e2e/Dockerfile.ldk-server -t km-e2e/ldk-server:pinned .
 The explicit `+1.96.0` selects the tested native toolchain even when these
 commands run from the SDK root, whose toolchain is Rust 1.88.
 
-The LDK Dockerfile pins `86ca54259b35be612e070d1123a0646d0ac0b389`, including
+The LDK Dockerfile pins `be910dbf68856a6e99c8ef3301b9c6e6192f5840`, including
 support for the final CLTV delta on hold invoices. Set the maker binary's
 **absolute** path, then from the SDK checkout:
 
