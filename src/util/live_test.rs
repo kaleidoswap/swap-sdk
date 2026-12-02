@@ -84,23 +84,26 @@ fn absent_because(error: &Error) -> Option<&'static str> {
         Error::HTTP(e) if e.is_timeout() => Some("timeout"),
         Error::HTTP(e) if e.is_body() || e.is_decode() => Some("body"),
         Error::HTTP(_) => Some("other"),
-        // An auth wall in front of the API, not the API: a `401` or `403`
-        // whose body is not a JSON object. Every API these tests drive — Boltz
-        // and the KaleidoSwap maker alike — reports its own errors as a JSON
-        // object, so a bare-text refusal came from a proxy that never let the
-        // request through, and there is no response of the API's to judge.
+        // The traefik basic-auth wall in front of `api.boltz.exchange`, and
+        // nothing else. Since Boltz suspended its swap service on 2026-08-03,
+        // the host first refused connections (which skipped above) and now
+        // answers every path, a plain `curl` included, with `401`,
+        // `www-authenticate: Basic realm="traefik"` and the text body
+        // `401 Unauthorized\n`. That is a proxy that never let the request
+        // through, so there is no answer from the API to judge.
         //
-        // Since Boltz suspended its swap service on 2026-08-03,
-        // `api.boltz.exchange` first refused connections (which skipped) and
-        // now has traefik answering every path, a plain `curl` included, with
-        // `401`, `www-authenticate: Basic realm="traefik"` and the text body
-        // `401 Unauthorized`.
+        // The match is that exact signature: status `401`, body exactly
+        // `401 Unauthorized` with only surrounding whitespace allowed. Checking
+        // the `www-authenticate` realm would pin it down further, but `Error`
+        // does not carry response headers, so the body is all there is.
         //
-        // Deliberately narrow. A JSON-object `401`/`403` is the API itself
-        // refusing this crate — a missing header, a changed auth contract —
-        // and still fails, as does every other status.
+        // Every other `401` or `403` fails: any `403`, an empty body, other
+        // text, a JSON string, a JSON object. Each of those could be the API
+        // itself refusing this crate — a missing header, a changed auth
+        // contract — which is the regression these tests exist to catch.
         Error::HTTPStatusNotSuccess(status, body)
-            if matches!(status.as_u16(), 401 | 403) && !body.is_object() =>
+            if status.as_u16() == 401
+                && body.as_str().map(str::trim) == Some("401 Unauthorized") =>
         {
             Some("auth-wall")
         }
@@ -187,36 +190,71 @@ mod tests {
         Error::HTTPStatusNotSuccess(StatusCode::from_u16(code).unwrap(), body)
     }
 
-    /// What `api.boltz.exchange` returns since traefik took over the host: the
-    /// text body `parse_value` keeps as a JSON string.
+    fn text(body: &str) -> Value {
+        Value::String(body.to_string())
+    }
+
+    /// What `api.boltz.exchange` returns since traefik took over the host, as
+    /// CI showed it: `HTTPStatusNotSuccess(401, String("401 Unauthorized\n"))`.
     #[test]
-    fn a_text_401_or_403_is_an_auth_wall_and_skips() {
-        let wall = || Value::String("401 Unauthorized".to_string());
-        assert_eq!(absent_because(&status(401, wall())), Some("auth-wall"));
-        assert_eq!(absent_because(&status(403, wall())), Some("auth-wall"));
+    fn the_traefik_401_skips() {
+        for body in [
+            "401 Unauthorized\n",
+            "401 Unauthorized",
+            " 401 Unauthorized\r\n",
+        ] {
+            assert_eq!(
+                absent_because(&status(401, text(body))),
+                Some("auth-wall"),
+                "{body:?}"
+            );
+        }
+    }
+
+    /// Any other 401 could be the API itself refusing this crate, and fails.
+    #[test]
+    fn every_other_401_fails() {
+        // `parse_value` turns a JSON-string body into this same shape, so this
+        // covers both plain text and `"invalid credentials"` sent as JSON.
+        for body in [
+            "invalid credentials",
+            "Unauthorized",
+            "401 Unauthorized: token expired",
+            "",
+        ] {
+            assert_eq!(absent_because(&status(401, text(body))), None, "{body:?}");
+        }
+        assert_eq!(absent_because(&status(401, Value::Null)), None);
         assert_eq!(
-            absent_because(&status(401, Value::String(String::new()))),
-            Some("auth-wall")
+            absent_because(&status(401, json!({ "error": "unauthorized" }))),
+            None
         );
     }
 
-    /// The API refusing this crate in its own words is an answer, and fails.
+    /// The wall answers `401`, never `403`, so every `403` fails.
     #[test]
-    fn a_json_401_or_403_is_the_api_answering_and_fails() {
-        let api = || json!({ "error": "unauthorized" });
-        assert_eq!(absent_because(&status(401, api())), None);
-        assert_eq!(absent_because(&status(403, api())), None);
+    fn every_403_fails() {
+        for body in [
+            text("401 Unauthorized\n"),
+            text("403 Forbidden"),
+            text(""),
+            json!({ "error": "forbidden" }),
+        ] {
+            assert_eq!(absent_because(&status(403, body.clone())), None, "{body}");
+        }
     }
 
-    /// Only the auth statuses: any other rejection still fails, text body or
-    /// not.
+    /// Every other rejection still fails, whatever the body.
     #[test]
     fn other_statuses_still_fail() {
         for code in [400, 404, 429, 500, 502, 503] {
-            let text = Value::String("Bad Gateway".to_string());
-            assert_eq!(absent_because(&status(code, text)), None, "{code}");
-            let api = json!({ "error": "nope" });
-            assert_eq!(absent_because(&status(code, api)), None, "{code}");
+            for body in [
+                text("401 Unauthorized\n"),
+                text("Bad Gateway"),
+                json!({ "error": "nope" }),
+            ] {
+                assert_eq!(absent_because(&status(code, body)), None, "{code}");
+            }
         }
     }
 }
