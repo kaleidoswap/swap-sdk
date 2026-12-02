@@ -1,7 +1,8 @@
 # SDK + rgb-lib live swaps on regtest
 
-This native example exercises the SDK against maker `49c6ce2` and rgb-lib
-`dbdf82d`. Bitcoin Core, Esplora, RGB consignments, SQLite wallet state,
+This native example exercises the SDK against maker `190a0db` (maker PR #1074,
+until it merges) and rgb-lib `3eb09ae` (kaleidoswap/rgb-lib `ks/dev`, the merge
+of #43: the fork merged onto upstream master `f4971e0`, 0.11.2-rc.2). Bitcoin Core, Esplora, RGB consignments, SQLite wallet state,
 PostgreSQL, the maker daemon and both Lightning nodes are real. A local gRPC
 price feed supplies BTC/USDT quotes at 100000 plus 0.000001 per tick. This
 tiny change avoids the maker's intentional stale-quote cutoff for an unchanged
@@ -9,21 +10,28 @@ price. The issued NIA has 6 decimals and the ticker USDT; it is a regtest test
 asset.
 
 The crate has its own workspace and lockfile. rgb-lib is not added to the
-SDK's dependencies or wasm build. The crate's secp256k1 source patch unifies
-the SDK's pinned beta with RGB consensus's registry beta; both link the same
-native library. RGB consensus is pinned to the compatible prerelease.
+SDK's dependencies or wasm build. RGB consensus is pinned to the compatible
+prerelease.
+
+RGB proxy protocol 1.0 has no lookup by recipient id, so HTLC lock consignments
+do not travel through the proxy. The taker's lock goes to no transport endpoint
+and the SDK posts its consignment to `POST /v2/swap/submarine/{id}/rgb-lock`;
+for a reverse swap the SDK reads the maker's from
+`GET /v2/swap/reverse/{id}/rgb-lock` and the wallet accepts it with
+`accept_htlc_consignment`. The proxy (`rgb-proxy-server` 0.4.0) still carries
+the bootstrap's inventory transfer to the maker wallet.
 
 ## Run
 
 Requirements: Docker Compose, OpenSSL, Rust 1.96, a native maker binary with
 `ldk-server`, and the pinned LDK server Docker image. From a **separate** maker
-checkout at `49c6ce2e9554eea0d819fd3bbd267af6db45b1c0`:
+checkout at `190a0db63e04812605f977e9f002e90a754ee050`:
 
 ```sh
 git clone https://github.com/kaleidoswap/kaleidoswap-maker-rs.git maker-rgb-regtest
 cd maker-rgb-regtest
-git checkout --detach 49c6ce2e9554eea0d819fd3bbd267af6db45b1c0
-cargo +1.96.0 build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server
+git checkout --detach 190a0db63e04812605f977e9f002e90a754ee050
+cargo +1.96.0 build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 docker build -f e2e/Dockerfile.ldk-server -t km-e2e/ldk-server:pinned .
 ```
 
@@ -34,9 +42,15 @@ The LDK Dockerfile pins `86ca54259b35be612e070d1123a0646d0ac0b389`, including
 support for the final CLTV delta on hold invoices. Set the maker binary's
 **absolute** path, then from the SDK checkout:
 
+The fresh database needs the maker's schema before `bootstrap`, and the maker
+accepts the example's single deterministic price source only with
+`MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST`:
+
 ```sh
 export RGB_MAKER_BIN=/absolute/path/to/maker/target/debug/kaleidoswap-maker
+export MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST=true
 examples/rgb-regtest/regtest.sh up
+MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
 cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- bootstrap
 cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- run
 ```
@@ -83,7 +97,9 @@ state, build the TypeScript package and the wallet bridge, then run:
 npm --prefix typescript-sdk run build
 cargo +1.96.0 build --manifest-path examples/rgb-regtest/Cargo.toml --locked
 examples/rgb-regtest/regtest.sh up
+MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
 examples/rgb-regtest/target/debug/rgb-sdk-regtest bootstrap
+MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST=true \
 RGB_MAKER_REVISION=$(git -C /absolute/path/to/maker rev-parse HEAD) \
 RGB_SDK_REVISION=$(git rev-parse HEAD) \
 node examples/rgb-regtest/ts-run.ts
@@ -219,13 +235,13 @@ the recorded report is evidence of that run, not an SDK unit-test fixture.
 The cooperative refund example attaches to an existing `serve` supervisor and
 wallets, and exercises the same authenticated submarine `/refund` endpoint.
 It requires the companion maker and the rgb-lib `validate_htlc_spend` addition,
-pinned by the wallet bridge at `dbdf82dac3ffd2a41b1ec3cc9b410c5a4fa56f2f`; the maker uses its own locked dependency.
+pinned by the wallet bridge at `3eb09aef5e4cd7197d93cd98b04ba0776b5fc135`; the maker uses its own locked dependency.
 Build the native components from the coordinated branches:
 
 ```sh
 cargo +1.96.0 build --manifest-path examples/rgb-regtest/Cargo.toml
 # In the companion maker checkout:
-# cargo +1.96.0 build -p maker-bin --bin kaleidoswap-maker --features ldk-server
+# cargo +1.96.0 build -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 make wasm-pack-build
 cd typescript-sdk && npm run build && cd ..
 RGB_MAKER_BIN=/path/to/kaleidoswap-maker examples/rgb-regtest/target/debug/rgb-sdk-regtest serve

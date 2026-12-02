@@ -1,7 +1,8 @@
 /** Live TS/wasm swaps. The native child owns only rgb-lib wallets, LN and regtest infrastructure. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile, rename } from 'node:fs/promises';
+import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
+import { createHmac, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { init, SwapClient, SwapMasterKey, SwapScript, type RgbPsbtParams, type ColoredRgbPsbt } from '../../typescript-sdk/dist/index.node.js';
@@ -9,7 +10,14 @@ import { init, SwapClient, SwapMasterKey, SwapScript, type RgbPsbtParams, type C
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const maker = 'http://127.0.0.1:29420/v2';
 const esplora = 'http://127.0.0.1:23002';
-const child = spawn(`${directory}target/debug/rgb-sdk-regtest`, ['ts-bridge'], { stdio: ['pipe', 'pipe', 'pipe'] });
+// Ephemeral, read-only admin credentials for the loopback balance audit.
+const adminSecret = randomBytes(32);
+const adminKeyFile = `${directory}run/admin-audit-${randomBytes(16).toString('hex')}.toml`;
+await writeFile(adminKeyFile, `[{key_id="sdk-audit", scopes=["admin:read"], secret_hex="${adminSecret.toString('hex')}"}]\n`, { mode: 0o600, flag: 'wx' });
+const child = spawn(`${directory}target/debug/rgb-sdk-regtest`, ['ts-bridge'], {
+  stdio: ['pipe', 'pipe', 'pipe'],
+  env: { ...process.env, MAKER_ADMIN__KEYS_FILE: adminKeyFile },
+});
 let sequence = 0;
 const pending = new Map<number, { resolve: (value: any) => void; reject: (reason: Error) => void }>();
 const stdout = createInterface({ input: child.stdout });
@@ -79,12 +87,36 @@ async function publishedPair(kind: 'submarine' | 'reverse', from: string, to: st
   }
   throw new Error(`${kind} route ${from}/${to} remained unavailable for 90 seconds`);
 }
+// Read through the maker's own wallet implementation: reopening its database
+// with the fixture's independently pinned rgb-lib cannot validate newer schemas.
+async function makerSettledBalance(assetId: string, expected: number) {
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    const nonce = randomBytes(16).toString('hex');
+    const signature = createHmac('sha256', adminSecret)
+      .update(`${timestamp}GET/v2/admin/rgb/status${nonce}`).digest('hex');
+    const response = await fetch(`${maker}/admin/rgb/status`, {
+      signal: AbortSignal.timeout(10_000),
+      headers: { 'TS': timestamp, 'API-KEY': 'sdk-audit', 'API-NONCE': nonce, 'API-HMAC': signature },
+    });
+    assert(response.ok, `maker RGB status returned ${response.status}`);
+    const status = await response.json();
+    const assets = status.assets.filter((asset: any) => asset.assetId === assetId);
+    assert.equal(assets.length, 1, 'expected one matching maker RGB asset');
+    const settled = assets[0].balance.settled;
+    assert(Number.isSafeInteger(settled) && settled >= 0, 'invalid settled RGB balance');
+    if (settled === expected) return settled;
+    await pause(1000);
+  }
+  throw new Error('maker RGB balance did not settle to the expected amount');
+}
 await init();
 const client = new SwapClient(maker, 30n);
 const report: Record<string, any> = {
   makerRevision: process.env.RGB_MAKER_REVISION,
   sdkRevision: process.env.RGB_SDK_REVISION,
-  rgbLibRevision: 'dbdf82dac3ffd2a41b1ec3cc9b410c5a4fa56f2f',
+  rgbLibRevision: '3eb09aef5e4cd7197d93cd98b04ba0776b5fc135',
   network: 'regtest', bindings: 'TypeScript facade + WebAssembly',
 };
 try {
@@ -103,6 +135,9 @@ try {
     await persist(tag, { key, response });
     const lock = await call('lock', { lock: response.rgb });
     await persist(`${tag}-lock`, lock);
+    // The lock went to no proxy: hand its consignment to the maker.
+    assert(response.swapAuth, 'the maker issues swapAuth');
+    await client.postSubmarineRgbLock(response.id, lock.handover, response.swapAuth);
     return { response, key, lock };
   }
   const invoice = await call('invoice');
@@ -172,7 +207,9 @@ try {
     return { key, preimage, response, paid, lock };
   }
   const rev = await reverse(2n, 'reverse');
-  await call('accept', { wallet: 'reverse', lock: rev.response.rgb, txid: rev.lock.id });
+  assert(rev.response.swapAuth, 'the maker issues swapAuth');
+  const handed = await client.getReverseRgbLock(rev.response.id, rev.response.swapAuth);
+  await call('accept', { wallet: 'reverse', lock: rev.response.rgb, txid: rev.lock.id, handed });
   const claimScript = SwapScript.fromReverse('bitcoin', 'regtest', rev.response, rev.key.publicKey);
   const claimSpend = await claimScript.prepareRgbClaim({
     outputAddress: await call('destination', { wallet: 'reverse' }),
@@ -218,7 +255,7 @@ try {
   console.log('PASS: abandoned TS reverse swap; maker timeout refund confirmed and Lightning released');
 
   const makerExpected = info.inventory + Number(happy.response.expectedAmount) - reverseAmount;
-  const audited = await call('audit', { expected: makerExpected });
+  const audited = { maker: await makerSettledBalance(info.assetId, makerExpected) };
   assert.equal(audited.maker + remaining + reverseAmount, info.issued);
   report.settledBalances = { maker: audited.maker, taker: remaining, reverse: reverseAmount, total: info.issued };
   report.completedAt = new Date().toISOString();
@@ -235,4 +272,5 @@ try {
   process.exitCode = 1;
 } finally {
   client.free(); child.stdin.end();
+  await unlink(adminKeyFile);
 }

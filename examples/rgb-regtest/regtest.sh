@@ -45,7 +45,23 @@ CONFIG
   mine) cli -rpcwallet=miner -generate "${2:?block count required}" >/dev/null ;;
   sendtoaddress) cli -rpcwallet=miner sendtoaddress "${2:?address required}" "${3:?BTC amount required}" ;;
   publish-pairs)
-    "${compose[@]}" exec -T postgres psql -U postgres -d maker -v ON_ERROR_STOP=1 -c "UPDATE pairs SET enabled=FALSE,sdk_visible=FALSE,sdk_default=FALSE; UPDATE pairs SET enabled=TRUE,sdk_visible=TRUE,sdk_default=TRUE WHERE (pair_id,swap_kind) IN (('USDT-RGB/BTC@LN','submarine'),('BTC@LN/USDT-RGB','reverse'));"
+    # Publish exactly the current maker schema's two RGB/LN routes.
+    "${compose[@]}" exec -T postgres psql -U postgres -d maker -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+UPDATE pairs SET enabled=FALSE,sdk_visible=FALSE,sdk_default=FALSE;
+DO $$
+DECLARE published integer;
+BEGIN
+    UPDATE pairs SET enabled=TRUE,sdk_visible=TRUE,sdk_default=TRUE
+     WHERE (pair_id,swap_kind) IN
+           (('USDT-RGB@L1/BTC@LN','submarine'),('BTC@LN/USDT-RGB@L1','reverse'));
+    GET DIAGNOSTICS published = ROW_COUNT;
+    IF published <> 2 THEN
+        RAISE EXCEPTION 'expected exactly two RGB/LN routes, published %', published;
+    END IF;
+END $$;
+COMMIT;
+SQL
     ;;
   down) "${compose[@]}" down -v ;;
   *) echo 'usage: regtest.sh up|down|mine BLOCKS|sendtoaddress ADDRESS BTC|cli ARGS...' >&2; exit 2 ;;
