@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-02
+
 ### BREAKING — USDT-RGB lock consignments move over the maker API
 
 RGB proxy protocol 1.0 (rgb-lib 0.11.2) has no lookup by recipient id, so the
