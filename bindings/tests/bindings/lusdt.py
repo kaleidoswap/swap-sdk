@@ -15,6 +15,9 @@ import kaleidoswap as sdk
 
 ROOT = Path(__file__).resolve().parents[3]
 WIRE = json.loads((ROOT / "tests/fixtures/lusdt-v1/wire-contract.json").read_text())
+LIQUID_CHAIN = json.loads(
+    (ROOT / "tests/fixtures/lusdt-v1/liquid-chain-responses.json").read_text()
+)
 LUSDT = WIRE["assets"]["lusdt"]
 POLICY = WIRE["assets"]["policy"]
 OTHER = "22" * 32
@@ -22,6 +25,12 @@ BTC = sdk.Chain.BITCOIN(sdk.BitcoinChain.BITCOIN_REGTEST)
 LIQUID = sdk.Chain.LIQUID(sdk.LiquidChain.LIQUID_REGTEST)
 REQUESTS = []
 PAIRS = copy.deepcopy(WIRE["pairResponses"])
+# The Liquid-to-Liquid chain cards: the L-USDT side carries the L-USDT asset.
+for _from, _to in [("L-BTC", "L-USDT"), ("L-USDT", "L-BTC")]:
+    card = copy.deepcopy(PAIRS["chain"]["BTC"]["L-USDT"])
+    card["fromAssetId"] = LUSDT if _from == "L-USDT" else POLICY
+    card["toAssetId"] = LUSDT if _to == "L-USDT" else POLICY
+    PAIRS["chain"].setdefault(_from, {})[_to] = card
 REPLY = None
 
 
@@ -145,6 +154,70 @@ async def main(url):
         else:
             REPLY["assetId"] = OTHER
         await refused(lambda: create(request), "currency", posts=True)
+
+    # Liquid-to-Liquid chain swaps: the L-USDT leg is held to the pin, the
+    # L-BTC leg to the policy asset, whichever side each is on.
+    for _from, _to, asset_field in [
+        ("L-BTC", "L-USDT", "toAssetId"),
+        ("L-USDT", "L-BTC", "fromAssetId"),
+    ]:
+        currency = {"L-BTC": sdk.Currency.L_BTC, "L-USDT": sdk.Currency.L_USDT}
+        request = sdk.CreateChainRequest(
+            _from=LIQUID,
+            to=LIQUID,
+            from_currency=currency[_from],
+            to_currency=currency[_to],
+            preimage_hash=chain_request["preimageHash"],
+            claim_public_key=chain_request["claimPublicKey"],
+            refund_public_key=chain_request["refundPublicKey"],
+            user_lock_amount=chain_request.get("userLockAmount"),
+        )
+        REPLY = copy.deepcopy(LIQUID_CHAIN[f"{_from}/{_to}"])
+        pair = PAIRS["chain"][_from][_to]
+        lusdt_leg = "lockupDetails" if _from == "L-USDT" else "claimDetails"
+        lbtc_leg = "claimDetails" if _from == "L-USDT" else "lockupDetails"
+
+        await refused(lambda: client.create_chain_swap(request), "lusdt_asset_id")
+        request.lusdt_asset_id = OTHER
+        await refused(lambda: client.create_chain_swap(request), "pair card")
+        request.lusdt_asset_id = LUSDT
+        pair[asset_field] = OTHER
+        await refused(lambda: client.create_chain_swap(request), "pair card")
+        pair[asset_field] = LUSDT
+
+        response = await client.create_chain_swap(request)
+        assert REQUESTS[-1]["from"] == _from and REQUESTS[-1]["to"] == _to
+        legs = {
+            "lockupDetails": response.lockup_details,
+            "claimDetails": response.claim_details,
+        }
+        assert legs[lusdt_leg].asset_id == LUSDT
+        assert legs[lbtc_leg].asset_id is None
+        sdk.SwapScript.from_chain(
+            chain=LIQUID,
+            side=sdk.Side.LOCKUP,
+            chain_swap_details=response.lockup_details,
+            our_pubkey=chain_request["refundPublicKey"],
+        )
+        sdk.SwapScript.from_chain(
+            chain=LIQUID,
+            side=sdk.Side.CLAIM,
+            chain_swap_details=response.claim_details,
+            our_pubkey=chain_request["claimPublicKey"],
+        )
+
+        # Another asset on the L-USDT leg, or the L-USDT asset on the L-BTC
+        # leg, fails validation after the post.
+        REPLY[lusdt_leg]["assetId"] = OTHER
+        await refused(
+            lambda: client.create_chain_swap(request), "currency", posts=True
+        )
+        REPLY = copy.deepcopy(LIQUID_CHAIN[f"{_from}/{_to}"])
+        REPLY[lbtc_leg]["assetId"] = LUSDT
+        REPLY[lbtc_leg]["feeAssetId"] = POLICY
+        await refused(
+            lambda: client.create_chain_swap(request), "currency", posts=True
+        )
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Maker)

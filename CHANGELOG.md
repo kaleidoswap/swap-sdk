@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Liquid-to-Liquid L-USDT chain swaps: `create_chain_swap` /
+  `createChainSwap` accept `L-BTC -> L-USDT` and `L-USDT -> L-BTC`. The
+  L-USDT side is trusted the same way as `BTC -> L-USDT`: the caller's
+  `lusdt_asset_id` pin (testnet, regtest) or the canonical USDt (mainnet),
+  cross-checked against the chain card's `toAssetId` (`L-BTC -> L-USDT`) or
+  `fromAssetId` (`L-USDT -> L-BTC`). The L-USDT leg is spent through a
+  caller-funded PSET (`prepare_liquid_claim` / `prepare_liquid_refund`), the
+  L-BTC leg by `construct_claim` / `construct_refund`. Other L-USDT chain
+  routes stay refused.
+- `GetChainPairsResponse::get_lbtc_to_lusdt_pair` and
+  `get_lusdt_to_lbtc_pair`.
+
 ## [0.18.0] - 2026-12-02
 
 ### BREAKING — USDT-RGB lock consignments move over the maker API
