@@ -642,7 +642,19 @@ impl GetChainPairsResponse {
         self.get("BTC", "L-USDT").cloned()
     }
 
-    /// The Liquid assets the selected public pair card advertises.
+    /// Get the L-BTC to L-USDT pair data from the response.
+    pub fn get_lbtc_to_lusdt_pair(&self) -> Option<ChainPair> {
+        self.get("L-BTC", "L-USDT").cloned()
+    }
+
+    /// Get the L-USDT to L-BTC pair data from the response.
+    pub fn get_lusdt_to_lbtc_pair(&self) -> Option<ChainPair> {
+        self.get("L-USDT", "L-BTC").cloned()
+    }
+
+    /// The Liquid assets the selected public pair card advertises for the
+    /// L-USDT side of the swap: `toAssetId` for `BTC -> L-USDT` and
+    /// `L-BTC -> L-USDT`, `fromAssetId` for `L-USDT -> L-BTC`.
     ///
     /// This is the maker's claim, not a trust anchor: resolve the trusted
     /// context with [`LiquidAssetContext::trusted_lusdt`], pass this to its
@@ -653,18 +665,24 @@ impl GetChainPairsResponse {
         from: Currency,
         to: Currency,
     ) -> Result<Option<LiquidAssetContext>, Error> {
+        let lusdt_asset_id = |pair: &ChainPair| match (from, to) {
+            (Currency::LUsdt, _) => pair.from_asset_id.clone(),
+            _ => pair.to_asset_id.clone(),
+        };
         match (from, to) {
-            (Currency::Btc, Currency::LUsdt) => self
-                .get("BTC", "L-USDT")
-                .ok_or_else(|| Error::Protocol("BTC/L-USDT chain pair missing".to_string()))
-                .and_then(|pair| {
-                    require_pair_asset_context(
-                        pair.to_asset_id.as_deref(),
-                        pair.fee_asset_id.as_deref(),
-                        "BTC/L-USDT chain pair",
-                    )
-                    .map(Some)
-                }),
+            (Currency::Btc | Currency::LBtc, Currency::LUsdt)
+            | (Currency::LUsdt, Currency::LBtc) => {
+                let name = format!("{from}/{to} chain pair");
+                let pair = self
+                    .get(&from.to_string(), &to.to_string())
+                    .ok_or_else(|| Error::Protocol(format!("{name} missing")))?;
+                require_pair_asset_context(
+                    lusdt_asset_id(pair).as_deref(),
+                    pair.fee_asset_id.as_deref(),
+                    &name,
+                )
+                .map(Some)
+            }
             (Currency::LUsdt, _) | (_, Currency::LUsdt) => {
                 Err(Error::Protocol("Unsupported L-USDT chain pair".to_string()))
             }

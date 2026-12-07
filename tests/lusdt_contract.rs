@@ -26,6 +26,7 @@ use kaleidoswap::{BtcSwapScript, LiquidAssetContext, LiquidSwapScript};
 
 const GOLDEN: &str = include_str!("fixtures/lusdt-v1/liquid-golden-vectors.json");
 const WIRE: &str = include_str!("fixtures/lusdt-v1/wire-contract.json");
+const LIQUID_CHAIN: &str = include_str!("fixtures/lusdt-v1/liquid-chain-responses.json");
 
 fn value_at<'a>(value: &'a Value, pointer: &str) -> &'a Value {
     value
@@ -792,4 +793,267 @@ fn golden_and_wire_agree_on_the_canonical_bitcoin_chain_user_lock() {
     lockup_script
         .validate_address(BitcoinChain::BitcoinRegtest, golden_address.to_string())
         .unwrap();
+}
+
+/// The `L-BTC -> L-USDT` and `L-USDT -> L-BTC` chain cards, derived from the
+/// frozen `BTC -> L-USDT` card: the L-USDT side carries the L-USDT asset id,
+/// the L-BTC side the policy asset.
+fn liquid_chain_pairs(fixture: &Value) -> GetChainPairsResponse {
+    let lusdt = string_at(fixture, "/assets/lusdt");
+    let policy = string_at(fixture, "/assets/policy");
+    let card = |from_asset: &str, to_asset: &str| {
+        let mut card = value_at(fixture, "/pairResponses/chain/BTC/L-USDT").clone();
+        card["fromAssetId"] = serde_json::json!(from_asset);
+        card["toAssetId"] = serde_json::json!(to_asset);
+        card
+    };
+    serde_json::from_value(serde_json::json!({
+        "BTC": value_at(fixture, "/pairResponses/chain/BTC"),
+        "L-BTC": { "L-USDT": card(policy, lusdt) },
+        "L-USDT": { "L-BTC": card(lusdt, policy) },
+    }))
+    .unwrap()
+}
+
+#[test]
+fn liquid_chain_pair_cards_resolve_the_lusdt_side() {
+    let fixture: Value = serde_json::from_str(WIRE).unwrap();
+    let pairs = liquid_chain_pairs(&fixture);
+    let pin = string_at(&fixture, "/assets/lusdt");
+    let trusted = LiquidAssetContext::trusted_lusdt(LiquidChain::LiquidRegtest, Some(pin)).unwrap();
+
+    assert!(pairs.get_lbtc_to_lusdt_pair().is_some());
+    assert!(pairs.get_lusdt_to_lbtc_pair().is_some());
+    for (from, to) in [
+        (Currency::Btc, Currency::LUsdt),
+        (Currency::LBtc, Currency::LUsdt),
+        (Currency::LUsdt, Currency::LBtc),
+    ] {
+        let card = pairs.expected_liquid_asset_context(from, to).unwrap();
+        assert_eq!(card, Some(trusted), "{from} -> {to}");
+        assert_eq!(trusted.cross_check_pair_card(card).unwrap(), trusted);
+    }
+
+    // The card's L-BTC side is never read as the L-USDT asset.
+    let mut swapped = pairs.clone();
+    let card = swapped
+        .pairs
+        .get_mut("L-USDT")
+        .unwrap()
+        .get_mut("L-BTC")
+        .unwrap();
+    std::mem::swap(&mut card.from_asset_id, &mut card.to_asset_id);
+    let err = swapped
+        .expected_liquid_asset_context(Currency::LUsdt, Currency::LBtc)
+        .unwrap()
+        .map(|card| trusted.cross_check_pair_card(Some(card)))
+        .unwrap()
+        .unwrap_err();
+    assert!(err.to_string().contains("pair card"), "{err}");
+
+    // A card that names another asset as L-USDT is refused against the pin.
+    let mut substituted = pairs.clone();
+    substituted
+        .pairs
+        .get_mut("L-BTC")
+        .unwrap()
+        .get_mut("L-USDT")
+        .unwrap()
+        .to_asset_id =
+        Some("2222222222222222222222222222222222222222222222222222222222222222".to_string());
+    let card = substituted
+        .expected_liquid_asset_context(Currency::LBtc, Currency::LUsdt)
+        .unwrap();
+    assert!(trusted.cross_check_pair_card(card).is_err());
+
+    // A card without the L-USDT side's asset id is refused.
+    let mut no_asset = pairs.clone();
+    no_asset
+        .pairs
+        .get_mut("L-USDT")
+        .unwrap()
+        .get_mut("L-BTC")
+        .unwrap()
+        .from_asset_id = None;
+    assert!(no_asset
+        .expected_liquid_asset_context(Currency::LUsdt, Currency::LBtc)
+        .is_err());
+
+    // A route the maker does not publish is refused, not assumed.
+    let mut missing = pairs.clone();
+    missing.pairs.remove("L-USDT");
+    let err = missing
+        .expected_liquid_asset_context(Currency::LUsdt, Currency::LBtc)
+        .unwrap_err();
+    assert!(err.to_string().contains("missing"), "{err}");
+
+    // Other L-USDT chain routes stay unsupported; L-BTC <-> BTC needs no card.
+    assert!(pairs
+        .expected_liquid_asset_context(Currency::LUsdt, Currency::Btc)
+        .is_err());
+    assert_eq!(
+        pairs
+            .expected_liquid_asset_context(Currency::LBtc, Currency::Btc)
+            .unwrap(),
+        None
+    );
+}
+
+/// A Liquid-to-Liquid chain create response from the frozen `BTC -> L-USDT`
+/// one: the L-USDT leg keeps the frozen tree and asset ids, the L-BTC leg is
+/// the same tree as a plain L-BTC lockup with its own address.
+fn liquid_chain_response(fixture: &Value, lusdt_is_lockup: bool) -> CreateChainResponse {
+    let claim_key = string_at(fixture, "/create/chain/userAmountRequest/claimPublicKey");
+    let refund_key = string_at(fixture, "/create/chain/userAmountRequest/refundPublicKey");
+    let lusdt_leg = value_at(fixture, "/create/chain/response/claimDetails").clone();
+    let mut lbtc_leg = lusdt_leg.clone();
+    for field in ["assetId", "feeAssetId", "blindingKey"] {
+        lbtc_leg.as_object_mut().unwrap().remove(field);
+    }
+    let mut response = value_at(fixture, "/create/chain/response").clone();
+    // The server claims the leg we lock (it holds the claim key in the
+    // tree) and refunds the leg it locks.
+    let (mut lockup, mut claim) = if lusdt_is_lockup {
+        (lusdt_leg, lbtc_leg)
+    } else {
+        (lbtc_leg, lusdt_leg)
+    };
+    lockup["amount"] = value_at(fixture, "/create/chain/response/lockupDetails/amount").clone();
+    claim["amount"] = value_at(fixture, "/create/chain/response/claimDetails/amount").clone();
+    lockup["serverPublicKey"] = serde_json::json!(claim_key);
+    claim["serverPublicKey"] = serde_json::json!(refund_key);
+    response["lockupDetails"] = lockup;
+    response["claimDetails"] = claim;
+    let mut parsed: CreateChainResponse = serde_json::from_value(response).unwrap();
+    let refund_key = bitcoin::PublicKey::from_str(refund_key).unwrap();
+    let claim_key = bitcoin::PublicKey::from_str(claim_key).unwrap();
+    for (side, details, key) in [
+        (Side::Lockup, &mut parsed.lockup_details, refund_key),
+        (Side::Claim, &mut parsed.claim_details, claim_key),
+    ] {
+        let mut script =
+            LiquidSwapScript::chain_from_swap_resp(side, details.clone(), key).unwrap();
+        // Derive the leg's own address instead of checking the copied one.
+        script.funding_addrs = None;
+        details.lockup_address = script
+            .to_address(LiquidChain::LiquidRegtest)
+            .unwrap()
+            .to_string();
+    }
+    parsed
+}
+
+#[test]
+fn liquid_to_liquid_lusdt_chain_responses_validate_per_leg() {
+    let fixture: Value = serde_json::from_str(WIRE).unwrap();
+    let pin = string_at(&fixture, "/assets/lusdt");
+    let trusted = LiquidAssetContext::trusted_lusdt(LiquidChain::LiquidRegtest, Some(pin)).unwrap();
+    let liquid = Chain::Liquid(LiquidChain::LiquidRegtest);
+    let claim_key = bitcoin::PublicKey::from_str(string_at(
+        &fixture,
+        "/create/chain/userAmountRequest/claimPublicKey",
+    ))
+    .unwrap();
+    let refund_key = bitcoin::PublicKey::from_str(string_at(
+        &fixture,
+        "/create/chain/userAmountRequest/refundPublicKey",
+    ))
+    .unwrap();
+    let preimage_hash = sha256::Hash::from_str(string_at(
+        &fixture,
+        "/create/chain/userAmountRequest/preimageHash",
+    ))
+    .unwrap();
+    let validate = |response: &CreateChainResponse, lusdt_is_lockup: bool| {
+        let (from, to, from_assets, to_assets) = if lusdt_is_lockup {
+            (Currency::LUsdt, Currency::LBtc, Some(trusted), None)
+        } else {
+            (Currency::LBtc, Currency::LUsdt, None, Some(trusted))
+        };
+        response.validate_with_currency_and_asset_context(
+            &claim_key,
+            &refund_key,
+            liquid,
+            liquid,
+            &preimage_hash,
+            Some(from),
+            Some(to),
+            from_assets,
+            to_assets,
+        )
+    };
+
+    // L-BTC -> L-USDT: L-BTC lockup refunded by script path, L-USDT claimed
+    // through a caller-funded PSET.
+    let response = liquid_chain_response(&fixture, false);
+    validate(&response, false).unwrap();
+    let lockup =
+        LiquidSwapScript::chain_from_swap_resp(Side::Lockup, response.lockup_details, refund_key)
+            .unwrap();
+    assert!(!lockup.requires_caller_funded_pset());
+    let claim =
+        LiquidSwapScript::chain_from_swap_resp(Side::Claim, response.claim_details, claim_key)
+            .unwrap();
+    assert!(claim.requires_caller_funded_pset());
+
+    // L-USDT -> L-BTC: L-USDT lockup refunded through a caller-funded PSET,
+    // L-BTC claimed by script path.
+    let response = liquid_chain_response(&fixture, true);
+    validate(&response, true).unwrap();
+    let lockup = LiquidSwapScript::chain_from_swap_resp(
+        Side::Lockup,
+        response.lockup_details.clone(),
+        refund_key,
+    )
+    .unwrap();
+    assert!(lockup.requires_caller_funded_pset());
+    let claim = LiquidSwapScript::chain_from_swap_resp(
+        Side::Claim,
+        response.claim_details.clone(),
+        claim_key,
+    )
+    .unwrap();
+    assert!(!claim.requires_caller_funded_pset());
+
+    // Each leg is checked against its own currency: an L-BTC leg that
+    // carries the L-USDT asset, or an L-USDT leg with another asset, fails.
+    let mut lbtc_as_lusdt = response.clone();
+    lbtc_as_lusdt.claim_details.asset_id = Some(pin.to_string());
+    lbtc_as_lusdt.claim_details.fee_asset_id =
+        Some(string_at(&fixture, "/assets/policy").to_string());
+    assert!(validate(&lbtc_as_lusdt, true).is_err());
+    let mut substituted = response.clone();
+    substituted.lockup_details.asset_id =
+        Some("2222222222222222222222222222222222222222222222222222222222222222".to_string());
+    assert!(validate(&substituted, true).is_err());
+    // Without the trusted context the L-USDT leg is refused.
+    assert!(response
+        .validate_with_currency_and_asset_context(
+            &claim_key,
+            &refund_key,
+            liquid,
+            liquid,
+            &preimage_hash,
+            Some(Currency::LUsdt),
+            Some(Currency::LBtc),
+            None,
+            None,
+        )
+        .is_err());
+}
+
+/// `bindings/tests/bindings/lusdt.py` serves these from a local maker; they
+/// have to stay what [`liquid_chain_response`] derives and validates.
+#[test]
+fn frozen_liquid_chain_responses_match_the_derivation() {
+    let fixture: Value = serde_json::from_str(WIRE).unwrap();
+    let frozen: Value = serde_json::from_str(LIQUID_CHAIN).unwrap();
+    for (route, lusdt_is_lockup) in [("L-BTC/L-USDT", false), ("L-USDT/L-BTC", true)] {
+        let frozen: CreateChainResponse = serde_json::from_value(frozen[route].clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(frozen).unwrap(),
+            serde_json::to_value(liquid_chain_response(&fixture, lusdt_is_lockup)).unwrap(),
+            "{route}"
+        );
+    }
 }

@@ -26,7 +26,8 @@ Boltz v2 protocol.
 
 - **Submarine:** `L-USDT → BTC Lightning`
 - **Reverse:** `BTC Lightning → L-USDT`
-- **Atomic chain:** `BTC on-chain → L-USDT`
+- **Atomic chain:** `BTC on-chain → L-USDT`, `L-BTC → L-USDT`,
+  `L-USDT → L-BTC`
 - Existing BTC / L-BTC behavior remains **unchanged**.
 
 ```mermaid
@@ -140,6 +141,7 @@ Public wire currencies only — never internal pair IDs.
 | Submarine | `L-USDT/BTC@LN` | `L-USDT/BTC` |
 | Reverse | `BTC@LN/L-USDT` | `BTC/L-USDT` |
 | Chain | `BTC/L-USDT` | `BTC/L-USDT` |
+| Chain | `L-BTC@LIQUID/L-USDT@LIQUID` | `L-BTC/L-USDT`, `L-USDT/L-BTC` |
 
 Pair cards include optional `fromAssetId`, `toAssetId`, `feeAssetId`. Existing
 fee structures must match the SDK exactly:

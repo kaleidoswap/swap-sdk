@@ -1,0 +1,76 @@
+{
+  "L-BTC/L-USDT": {
+    "claimDetails": {
+      "amount": 9949998700,
+      "assetId": "1111111111111111111111111111111111111111111111111111111111111111",
+      "feeAssetId": "5ac9f65c0efcc4775e0baec4ec03abdde22473cd3cf33c0419ca290e0751b225",
+      "lockupAddress": "ert1p3q4f4w9szpa82ayu5k6mwkvpkyqhus2ggzlugj9pnc5cfwfj379sg259pe",
+      "serverPublicKey": "0210154f49ec6656fd70d28abd9bbb71633da124eda324b1bf2b28dd9686915087",
+      "swapTree": {
+        "claimLeaf": {
+          "output": "82012088a914124b4a204760441dc802c445d4987ba1bd967e6d882083d1d7b47cd4163db23e633b81a3a6906a99a99e5acbbe4df29172f42621668cac",
+          "version": 196
+        },
+        "refundLeaf": {
+          "output": "2010154f49ec6656fd70d28abd9bbb71633da124eda324b1bf2b28dd9686915087ad017bb1",
+          "version": 196
+        }
+      },
+      "timeoutBlockHeight": 123
+    },
+    "id": "chain-lusdt-v1",
+    "lockupDetails": {
+      "amount": 100000,
+      "lockupAddress": "ert1pcn3zd3qw4np9dgcc9pqz2tgnpy8f3uv90cq7q6gfrywch8m0dcvqsquj5u",
+      "serverPublicKey": "0283d1d7b47cd4163db23e633b81a3a6906a99a99e5acbbe4df29172f42621668c",
+      "swapTree": {
+        "claimLeaf": {
+          "output": "82012088a914124b4a204760441dc802c445d4987ba1bd967e6d882083d1d7b47cd4163db23e633b81a3a6906a99a99e5acbbe4df29172f42621668cac",
+          "version": 196
+        },
+        "refundLeaf": {
+          "output": "2010154f49ec6656fd70d28abd9bbb71633da124eda324b1bf2b28dd9686915087ad017bb1",
+          "version": 196
+        }
+      },
+      "timeoutBlockHeight": 123
+    }
+  },
+  "L-USDT/L-BTC": {
+    "claimDetails": {
+      "amount": 9949998700,
+      "lockupAddress": "ert1p3q4f4w9szpa82ayu5k6mwkvpkyqhus2ggzlugj9pnc5cfwfj379sg259pe",
+      "serverPublicKey": "0210154f49ec6656fd70d28abd9bbb71633da124eda324b1bf2b28dd9686915087",
+      "swapTree": {
+        "claimLeaf": {
+          "output": "82012088a914124b4a204760441dc802c445d4987ba1bd967e6d882083d1d7b47cd4163db23e633b81a3a6906a99a99e5acbbe4df29172f42621668cac",
+          "version": 196
+        },
+        "refundLeaf": {
+          "output": "2010154f49ec6656fd70d28abd9bbb71633da124eda324b1bf2b28dd9686915087ad017bb1",
+          "version": 196
+        }
+      },
+      "timeoutBlockHeight": 123
+    },
+    "id": "chain-lusdt-v1",
+    "lockupDetails": {
+      "amount": 100000,
+      "assetId": "1111111111111111111111111111111111111111111111111111111111111111",
+      "feeAssetId": "5ac9f65c0efcc4775e0baec4ec03abdde22473cd3cf33c0419ca290e0751b225",
+      "lockupAddress": "ert1pcn3zd3qw4np9dgcc9pqz2tgnpy8f3uv90cq7q6gfrywch8m0dcvqsquj5u",
+      "serverPublicKey": "0283d1d7b47cd4163db23e633b81a3a6906a99a99e5acbbe4df29172f42621668c",
+      "swapTree": {
+        "claimLeaf": {
+          "output": "82012088a914124b4a204760441dc802c445d4987ba1bd967e6d882083d1d7b47cd4163db23e633b81a3a6906a99a99e5acbbe4df29172f42621668cac",
+          "version": 196
+        },
+        "refundLeaf": {
+          "output": "2010154f49ec6656fd70d28abd9bbb71633da124eda324b1bf2b28dd9686915087ad017bb1",
+          "version": 196
+        }
+      },
+      "timeoutBlockHeight": 123
+    }
+  }
+}
