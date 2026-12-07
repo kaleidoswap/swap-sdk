@@ -209,15 +209,11 @@ async def main(url):
         # Another asset on the L-USDT leg, or the L-USDT asset on the L-BTC
         # leg, fails validation after the post.
         REPLY[lusdt_leg]["assetId"] = OTHER
-        await refused(
-            lambda: client.create_chain_swap(request), "currency", posts=True
-        )
+        await refused(lambda: client.create_chain_swap(request), "currency", posts=True)
         REPLY = copy.deepcopy(LIQUID_CHAIN[f"{_from}/{_to}"])
         REPLY[lbtc_leg]["assetId"] = LUSDT
         REPLY[lbtc_leg]["feeAssetId"] = POLICY
-        await refused(
-            lambda: client.create_chain_swap(request), "currency", posts=True
-        )
+        await refused(lambda: client.create_chain_swap(request), "currency", posts=True)
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Maker)
