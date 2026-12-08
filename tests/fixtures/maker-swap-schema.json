@@ -1,9 +1,8 @@
 {
   "source": {
     "repository": "kaleidoswap/kaleidoswap-maker-rs",
-    "revision": "823d56774baa8c8c45c13ba0802b7c0e5bb3ee6d",
-    "file": "openapi.yaml",
-    "patch": "kaleidoswap-maker-rs#1074 at 250a612e10aa33d5a3ba301836b9b03a7f2e819f: the rgb-lock routes, RgbLockConsignment, and RgbLock without transportEndpoints"
+    "revision": "d084ab41b7214d2c1f351a63b35ad4a794845c14",
+    "file": "openapi.yaml"
   },
   "routes": {
     "/v2/swap/chain": {
@@ -281,6 +280,16 @@
             "null"
           ]
         },
+        "extraFees": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/ExtraFees"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "from": {
           "type": [
             "string",
@@ -309,6 +318,12 @@
         },
         "preimageHash": {
           "type": "string"
+        },
+        "referralId": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "refundPublicKey": {
           "type": "string"
@@ -355,9 +370,6 @@
     },
     "CreateReverseRequest": {
       "type": "object",
-      "required": [
-        "invoiceAmount"
-      ],
       "properties": {
         "address": {
           "type": [
@@ -389,6 +401,16 @@
             "null"
           ]
         },
+        "extraFees": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/ExtraFees"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "from": {
           "type": [
             "string",
@@ -396,7 +418,18 @@
           ]
         },
         "invoiceAmount": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "minimum": 0
+        },
+        "onchainAmount": {
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "int64",
           "minimum": 0
         },
@@ -413,6 +446,12 @@
           ]
         },
         "preimageHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "referralId": {
           "type": [
             "string",
             "null"
@@ -446,6 +485,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "extraFees": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/ExtraFees"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "from": {
@@ -500,6 +549,12 @@
             "null"
           ]
         },
+        "referralId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "refundPublicKey": {
           "type": "string"
         },
@@ -518,6 +573,24 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "ExtraFees": {
+      "type": "object",
+      "required": [
+        "percentage"
+      ],
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "percentage": {
+          "type": "number",
+          "format": "double"
         }
       }
     },
