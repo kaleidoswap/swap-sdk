@@ -40,6 +40,7 @@ fn reverse_request(preimage_seed: &str, run: u64, amount: u64) -> CreateReverseR
         .expect("static claim key parses"),
         invoice: None,
         invoice_amount: Some(amount),
+        onchain_amount: None,
         preimage_hash: Some(sha256::Hash::hash(preimage_seed.as_bytes())),
         description: None,
         description_hash: None,

@@ -17,6 +17,12 @@ fn reverse() {
 
 #[test]
 #[serial]
+fn maker_quote() {
+    run_test("tests/bindings/maker_quote.py");
+}
+
+#[test]
+#[serial]
 fn chain() {
     run_test("tests/bindings/chain.py");
 }

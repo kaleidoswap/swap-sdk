@@ -310,8 +310,19 @@ impl SwapClient {
                 .cloned(),
             None => None,
         };
+        if swap_request.invoice_amount.is_some() == swap_request.onchain_amount.is_some() {
+            return Err(Error::Generic(
+                "set exactly one of invoice_amount and onchain_amount".to_string(),
+            ));
+        }
+        if swap_request.onchain_amount.is_some() && swap_request.pair_hash.is_none() {
+            return Err(Error::Generic(
+                "onchain_amount needs pair_hash: the accepted card bounds the invoice".to_string(),
+            ));
+        }
         let request = boltz::CreateReverseRequest {
-            invoice_amount: Some(swap_request.invoice_amount),
+            invoice_amount: swap_request.invoice_amount,
+            onchain_amount: swap_request.onchain_amount,
             invoice: None,
             from: from_currency.to_string(),
             to: to_currency.to_string(),
@@ -524,6 +535,18 @@ impl SwapClient {
     #[uniffi::method]
     pub async fn get_swap(&self, swap_id: &str) -> Result<GetSwapResponse, Error> {
         Ok(self.inner.get_swap(swap_id).await?)
+    }
+
+    /// Price one amount on the KaleidoSwap maker's `POST /v2/quote`, either
+    /// side fixed: build the request with `from_amount` (what you send) or
+    /// `to_amount` (what you receive). The answer is checked against the
+    /// request before it is returned.
+    #[uniffi::method]
+    pub async fn post_quote(
+        &self,
+        request: MakerQuoteRequest,
+    ) -> Result<MakerQuoteResponse, Error> {
+        Ok(self.inner.post_quote(&request).await?)
     }
 
     /// The re-quoted server lockup amount for a chain swap whose user lockup
@@ -827,7 +850,14 @@ pub struct CreateReverseRequest {
     pub to_currency: Option<Currency>,
     pub preimage_hash: String,
     pub claim_public_key: PublicKey,
-    pub invoice_amount: u64,
+    /// Sats to pay over Lightning. Exactly one of this and `onchain_amount`.
+    #[uniffi(default = None)]
+    pub invoice_amount: Option<u64>,
+    /// The amount to receive on-chain: the maker locks exactly this much
+    /// and its invoice asks what that costs. Exactly one of this and
+    /// `invoice_amount`.
+    #[uniffi(default = None)]
+    pub onchain_amount: Option<u64>,
     /// Rate card the caller priced against, as submarine and chain accept.
     #[uniffi(default = None)]
     pub pair_hash: Option<String>,
@@ -1285,6 +1315,44 @@ pub struct SwapPayoutStatus {
     pub layer: Option<String>,
     #[uniffi(default = None)]
     pub reference: Option<String>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum QuoteSwapType {
+    Submarine,
+    Reverse,
+    Chain,
+}
+
+#[uniffi::remote(Record)]
+pub struct MakerQuoteRequest {
+    pub swap_type: QuoteSwapType,
+    pub pair_id: String,
+    #[uniffi(default = None)]
+    pub from_amount: Option<u64>,
+    #[uniffi(default = None)]
+    pub to_amount: Option<u64>,
+}
+
+#[uniffi::remote(Record)]
+pub struct MakerQuoteFees {
+    pub protocol: u64,
+    pub network: u64,
+    pub swap: u64,
+    pub partner: u64,
+    pub total: u64,
+}
+
+#[uniffi::remote(Record)]
+pub struct MakerQuoteResponse {
+    pub pair_id: String,
+    pub from_amount: u64,
+    pub to_amount: u64,
+    pub gross_output: u64,
+    pub fees: MakerQuoteFees,
+    pub rate: f64,
+    pub hash: String,
+    pub valid_until: i64,
 }
 
 #[uniffi::remote(Record)]

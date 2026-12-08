@@ -101,6 +101,7 @@ async fn main() -> Result<()> {
             claim_public_key,
             invoice: None,
             invoice_amount: Some(invoice_amount),
+            onchain_amount: None,
             preimage_hash: Some(preimage.sha256),
             pair_hash: None,
             description: None,

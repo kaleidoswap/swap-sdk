@@ -95,14 +95,20 @@ const omitted = {
     offer: "BOLT12 offer create is not exposed by this SDK",
     pairId: "SDK selects a pair with required from/to symbols",
     preimageHash: "SDK derives the submarine payment hash from its invoice",
+    extraFees:
+      "Boltz extraFees; the maker refuses a non-zero percentage and the SDK sends none",
   },
   CreateReverseRequest: {
     beneficiary: "SDK requires an explicit claim key and payment hash/invoice",
     bolt12Refund: "Maker BOLT12 refunds are not exposed by this SDK",
+    extraFees:
+      "Boltz extraFees; the maker refuses a non-zero percentage and the SDK sends none",
     pairId: "SDK selects a pair with required from/to symbols",
   },
   CreateChainRequest: {
     fromAmount: "Legacy alias; SDK sends userLockAmount or serverLockAmount",
+    extraFees:
+      "Boltz extraFees; the maker refuses a non-zero percentage and the SDK sends none",
     pairId: "SDK selects a pair with required from/to symbols",
     userAddress: "Legacy plain-send route; SDK only builds atomic chain swaps",
   },
@@ -153,7 +159,6 @@ const optionalDifferences = {
   "CreateReverseRequest.from": "SDK selects the pair by explicit symbols",
   "CreateReverseRequest.to": "SDK selects the pair by explicit symbols",
   "CreateReverseRequest.claimPublicKey": "SDK validates the taker's claim key",
-  "CreateReverseRequest.invoiceAmount": "Upstream supports an invoice instead",
   "CreateChainRequest.from": "SDK selects the pair by explicit symbols",
   "CreateChainRequest.to": "SDK selects the pair by explicit symbols",
   "CreateChainRequest.refundPublicKey":

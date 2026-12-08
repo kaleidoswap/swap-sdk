@@ -99,6 +99,12 @@ invoice?: string | null,
  */
 invoiceAmount?: (bigint | number) | null,
 /**
+ * The amount to receive on-chain, in place of `invoice_amount`: the
+ * maker locks exactly this much and its invoice asks what that costs.
+ * Set one of the two, never both.
+ */
+onchainAmount?: (bigint | number) | null,
+/**
  * The preimage hash if the invoice is not provided
  */
 preimageHash?: string | null, description?: string | null, descriptionHash?: string | null, address?: string | null, addressSignature?: string | null, referralId?: string | null, webhook?: Webhook<RevSwapStates> | null,
@@ -229,3 +235,53 @@ preimageHash?: string,
 invoice?: string, claimDetails?: ClaimDetails, refundDetails?: RefundDetails, };
 
 export type SwapRestoreIndexResponse = { index: bigint, };
+
+export type QuoteSwapType = "submarine" | "reverse" | "chain";
+
+export type MakerQuoteRequest = { swapType: QuoteSwapType,
+/**
+ * The pair key, e.g. `"BTC@LN/BTC@L1"`.
+ */
+pairId: string, fromAmount?: (bigint | number) | null, toAmount?: (bigint | number) | null, };
+
+export type MakerQuoteFees = { protocol: bigint, network: bigint,
+/**
+ * The maker's service fee.
+ */
+swap: bigint,
+/**
+ * The markup of the partner whose key the request carried; `0` without
+ * one.
+ */
+partner: bigint,
+/**
+ * `protocol + network + swap + partner`.
+ */
+total: bigint, };
+
+export type MakerQuoteResponse = { pairId: string,
+/**
+ * What the taker sends, in the input asset's smallest units.
+ */
+fromAmount: bigint,
+/**
+ * What the taker receives after fees, in the output asset's smallest
+ * units. Exactly the request's `to_amount` when it set one.
+ */
+toAmount: bigint,
+/**
+ * `to_amount + fees.total`.
+ */
+grossOutput: bigint, fees: MakerQuoteFees,
+/**
+ * Output units per input unit, for display.
+ */
+rate: number,
+/**
+ * The pair hash to pass back on the create as `pairHash`.
+ */
+hash: string,
+/**
+ * Unix seconds past which the quote is stale.
+ */
+validUntil: bigint, };

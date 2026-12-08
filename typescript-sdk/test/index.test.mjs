@@ -1082,6 +1082,56 @@ test("account restore discovers records and indices through WASM without applyin
   }
 });
 
+test("postQuote prices a fixed toAmount and refuses an answer that moves it", async () => {
+  const { createServer } = await import("node:http");
+  const requests = [];
+  let answer = {};
+  const quote = (fromAmount, toAmount) => ({
+    pairId: "BTC@LN/BTC@L1",
+    fromAmount,
+    toAmount,
+    grossOutput: toAmount + 683,
+    fees: { protocol: 0, network: 180, swap: 503, total: 683 },
+    rate: 1,
+    hash: "ab".repeat(32),
+    validUntil: 1800000000,
+  });
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push({ url: req.url, body: JSON.parse(body) });
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(answer));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new SwapClient(`http://127.0.0.1:${server.address().port}/v2`);
+  try {
+    const request = {
+      swapType: "reverse",
+      pairId: "BTC@LN/BTC@L1",
+      toAmount: 100000,
+    };
+    answer = quote(100683, 100000);
+    const response = await client.postQuote(request);
+    assert.equal(response.fromAmount, 100683n);
+    assert.equal(response.toAmount, 100000n);
+    assert.deepEqual(requests.at(-1), {
+      url: "/v2/quote",
+      body: { swapType: "reverse", pairId: "BTC@LN/BTC@L1", toAmount: 100000 },
+    });
+
+    answer = quote(100682, 99999);
+    await assert.rejects(client.postQuote(request));
+
+    const sent = requests.length;
+    await assert.rejects(client.postQuote({ ...request, fromAmount: 100683 }));
+    assert.equal(requests.length, sent, "a request with both amounts was sent");
+  } finally {
+    client.free();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("restored keys recover swapAuth through WASM and authorize a re-quote", async () => {
   const { createServer } = await import("node:http");
   const id = "01KZZYB138E7C3HZX7Q1YBGAQG";

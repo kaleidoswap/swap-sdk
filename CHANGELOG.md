@@ -17,6 +17,25 @@ All notable changes to this project will be documented in this file.
   routes stay refused.
 - `GetChainPairsResponse::get_lbtc_to_lusdt_pair` and
   `get_lusdt_to_lbtc_pair`.
+- Receiving an exact amount. `CreateReverseRequest.onchain_amount`
+  (`onchainAmount`) asks the maker to lock exactly that amount instead of
+  invoicing a fixed `invoice_amount`; set one of the two.
+  Since the maker then picks the invoice, `onchainAmount` requires the
+  accepted pair card (`pair_hash`), and
+  `CreateReverseResponse::validate_amounts` requires `onchainAmount` in the
+  response to equal it, the invoice to carry an amount, and that amount to be
+  at most what the card asks for that payout. The UniFFI `CreateReverseRequest.invoice_amount` becomes optional
+  to make room for it. New `CreateReverseResponse::invoice_amount_sat`.
+- `post_quote` / `postQuote` for the KaleidoSwap maker's `POST /v2/quote`,
+  with either side fixed: `MakerQuoteRequest::from_amount` (what you send) or
+  `MakerQuoteRequest::to_amount` (what you receive). The answer is checked
+  for the fixed amount, the pair and a breakdown that adds up
+  (`MakerQuoteResponse::validate`).
+- High level: a reverse quote that fixes `Amount::Receive` sets
+  `QuoteBinding.exact_receive`, and `start` creates the swap with
+  `onchainAmount` so the destination receives exactly the quoted
+  `to_amount`; it refuses an invoice above the quoted `from_amount`. This
+  needs a maker that accepts `onchainAmount` on reverse creates.
 
 ## [0.18.0] - 2026-12-02
 

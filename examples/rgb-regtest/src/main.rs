@@ -327,6 +327,7 @@ async fn run() -> Result<()> {
             claim_public_key: pk,
             invoice: None,
             invoice_amount: Some(100000),
+            onchain_amount: None,
             preimage_hash: Some(preimage.sha256),
             description: None,
             description_hash: None,
