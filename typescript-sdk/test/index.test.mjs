@@ -1124,9 +1124,7 @@ test("postQuote prices a fixed toAmount and refuses an answer that moves it", as
     await assert.rejects(client.postQuote(request));
 
     const sent = requests.length;
-    await assert.rejects(
-      client.postQuote({ ...request, fromAmount: 100683 }),
-    );
+    await assert.rejects(client.postQuote({ ...request, fromAmount: 100683 }));
     assert.equal(requests.length, sent, "a request with both amounts was sent");
   } finally {
     client.free();
