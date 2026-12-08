@@ -1171,6 +1171,11 @@ impl BoltzClient {
         let rgb_contract_id = opt_str_arg(rgb_contract_id, "rgbContractId")?;
         let lusdt_asset_id = opt_str_arg(lusdt_asset_id, "lusdtAssetId")?;
         let req: CreateReverseRequest = from_js(req.into())?;
+        if req.onchain_amount.is_some() && req.pair_hash.is_none() {
+            return Err(arg_err(
+                "onchainAmount needs pairHash: the accepted card bounds the invoice",
+            ));
+        }
         let claim_pk = req.claim_public_key;
         let to = req.to.clone();
         let preimage_hash = req.preimage_hash;

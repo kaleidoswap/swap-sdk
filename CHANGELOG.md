@@ -20,10 +20,11 @@ All notable changes to this project will be documented in this file.
 - Receiving an exact amount. `CreateReverseRequest.onchain_amount`
   (`onchainAmount`) asks the maker to lock exactly that amount instead of
   invoicing a fixed `invoice_amount`; set one of the two.
-  `CreateReverseResponse::validate_amounts` then requires `onchainAmount` in
-  the response to equal it, the invoice to carry an amount, and, with the
-  accepted pair card, that amount to be at most what the card asks for that
-  payout. The UniFFI `CreateReverseRequest.invoice_amount` becomes optional
+  Since the maker then picks the invoice, `onchainAmount` requires the
+  accepted pair card (`pair_hash`), and
+  `CreateReverseResponse::validate_amounts` requires `onchainAmount` in the
+  response to equal it, the invoice to carry an amount, and that amount to be
+  at most what the card asks for that payout. The UniFFI `CreateReverseRequest.invoice_amount` becomes optional
   to make room for it. New `CreateReverseResponse::invoice_amount_sat`.
 - `post_quote` / `postQuote` for the KaleidoSwap maker's `POST /v2/quote`,
   with either side fixed: `MakerQuoteRequest::from_amount` (what you send) or

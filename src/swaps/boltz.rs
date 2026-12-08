@@ -3780,10 +3780,11 @@ impl CreateReverseResponse {
     /// one that pays out less than the card promised does not. A rate of 1
     /// leaves the previous bound.
     ///
-    /// When the request carried `onchainAmount` instead, `onchainAmount` in
-    /// the response must be exactly that amount, the invoice must carry an
-    /// amount, and with `pair` that amount may be at most what the accepted
-    /// card asks for that payout (see [`maximum_funding`]).
+    /// When the request carried `onchainAmount` instead, the maker picks the
+    /// invoice, so `pair` is required: `onchainAmount` in the response must be
+    /// exactly the requested amount, the invoice must carry an amount, and
+    /// that amount may be at most what the accepted card asks for that payout
+    /// (see [`maximum_funding`]).
     ///
     /// Call this alongside [`Self::validate`] (or its variants) before paying
     /// the invoice. A request that supplied its own invoice has nothing to
@@ -3869,15 +3870,18 @@ impl CreateReverseResponse {
                 self.onchain_amount
             )));
         }
+        let pair = pair.ok_or_else(|| {
+            Error::Protocol(
+                "Reverse swap onchainAmount needs the accepted pair card to bound the invoice"
+                    .to_string(),
+            )
+        })?;
         let invoice_amount = self.invoice_amount_sat()?;
-        if let Some(pair) = pair {
-            let maximum =
-                maximum_funding(onchain_amount, pair.rate, |amount| pair.fees.total(amount))?;
-            if invoice_amount > maximum {
-                return Err(Error::Protocol(format!(
-                    "Reverse swap invoice of {invoice_amount} sat is above the {maximum} the accepted pair card implies for onchainAmount {onchain_amount}"
-                )));
-            }
+        let maximum = maximum_funding(onchain_amount, pair.rate, |amount| pair.fees.total(amount))?;
+        if invoice_amount > maximum {
+            return Err(Error::Protocol(format!(
+                "Reverse swap invoice of {invoice_amount} sat is above the {maximum} the accepted pair card implies for onchainAmount {onchain_amount}"
+            )));
         }
         Ok(())
     }
@@ -5546,24 +5550,30 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("above"), "{err}");
 
+        // Without the accepted card nothing bounds the invoice.
+        let err = reverse_create_response(invoice_for(100_000), 99_000)
+            .validate_amounts(&request, None)
+            .unwrap_err();
+        assert!(err.to_string().contains("pair card"), "{err}");
+
         // Exactly the amount asked, not more and not less.
         for payout in [98_999, 99_001] {
             let err = reverse_create_response(invoice_for(100_000), payout)
-                .validate_amounts(&request, None)
+                .validate_amounts(&request, Some(&pair))
                 .unwrap_err();
             assert!(err.to_string().contains("mismatch"), "{err}");
         }
 
         // The payer still needs an invoice with an amount to pay.
         let err = reverse_create_response(None, 99_000)
-            .validate_amounts(&request, None)
+            .validate_amounts(&request, Some(&pair))
             .unwrap_err();
         assert!(err.to_string().contains("no invoice"), "{err}");
         let err = reverse_create_response(
             Some(signed_invoice(LnCurrency::Regtest, None, hash)),
             99_000,
         )
-        .validate_amounts(&request, None)
+        .validate_amounts(&request, Some(&pair))
         .unwrap_err();
         assert!(err.to_string().contains("no amount"), "{err}");
 
@@ -5573,14 +5583,14 @@ mod tests {
             ..request.clone()
         };
         assert!(reverse_create_response(invoice_for(100_000), 99_000)
-            .validate_amounts(&both, None)
+            .validate_amounts(&both, Some(&pair))
             .is_err());
         let zero = CreateReverseRequest {
             onchain_amount: Some(0),
             ..reverse_create_request(None)
         };
         assert!(reverse_create_response(invoice_for(100_000), 0)
-            .validate_amounts(&zero, None)
+            .validate_amounts(&zero, Some(&pair))
             .is_err());
     }
 

@@ -315,6 +315,11 @@ impl SwapClient {
                 "set exactly one of invoice_amount and onchain_amount".to_string(),
             ));
         }
+        if swap_request.onchain_amount.is_some() && swap_request.pair_hash.is_none() {
+            return Err(Error::Generic(
+                "onchain_amount needs pair_hash: the accepted card bounds the invoice".to_string(),
+            ));
+        }
         let request = boltz::CreateReverseRequest {
             invoice_amount: swap_request.invoice_amount,
             onchain_amount: swap_request.onchain_amount,
