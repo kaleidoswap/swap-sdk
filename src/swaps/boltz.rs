@@ -1803,6 +1803,18 @@ impl BoltzApiClientV2 {
         self.post_json("swap/reverse", req).await
     }
 
+    /// Price one amount on the KaleidoSwap maker's `POST /v2/quote`, either
+    /// side fixed, and check the answer with [`MakerQuoteResponse::validate`].
+    pub async fn post_quote(
+        &self,
+        request: &MakerQuoteRequest,
+    ) -> Result<MakerQuoteResponse, Error> {
+        request.fixed_amount()?;
+        let response: MakerQuoteResponse = self.post_json("quote", request).await?;
+        response.validate(request)?;
+        Ok(response)
+    }
+
     pub async fn post_chain_req(
         &self,
         req: CreateChainRequest,
@@ -3429,6 +3441,154 @@ pub enum WsResponse {
     Pong,
 }
 
+/// The swap family a [`MakerQuoteRequest`] prices, as the KaleidoSwap
+/// maker's `POST /v2/quote` names it.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub enum QuoteSwapType {
+    Submarine,
+    Reverse,
+    Chain,
+}
+
+/// Body of the KaleidoSwap maker's `POST /v2/quote`: price one amount on a
+/// pair. Exactly one of `from_amount` (what the taker sends) and `to_amount`
+/// (what it receives) is set; build it with [`Self::from_amount`] or
+/// [`Self::to_amount`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "typescript", ts(optional_fields = nullable))]
+pub struct MakerQuoteRequest {
+    pub swap_type: QuoteSwapType,
+    /// The pair key, e.g. `"BTC@LN/BTC@L1"`.
+    pub pair_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_amount: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_amount: Option<u64>,
+}
+
+impl MakerQuoteRequest {
+    /// Price sending `amount`, in the input asset's smallest units.
+    pub fn from_amount(swap_type: QuoteSwapType, pair_id: impl Into<String>, amount: u64) -> Self {
+        Self {
+            swap_type,
+            pair_id: pair_id.into(),
+            from_amount: Some(amount),
+            to_amount: None,
+        }
+    }
+
+    /// Price receiving exactly `amount`, in the output asset's smallest
+    /// units: the maker answers the smallest input that pays it out.
+    pub fn to_amount(swap_type: QuoteSwapType, pair_id: impl Into<String>, amount: u64) -> Self {
+        Self {
+            swap_type,
+            pair_id: pair_id.into(),
+            from_amount: None,
+            to_amount: Some(amount),
+        }
+    }
+
+    fn fixed_amount(&self) -> Result<u64, Error> {
+        match (self.from_amount, self.to_amount) {
+            (Some(amount), None) | (None, Some(amount)) if amount > 0 => Ok(amount),
+            (Some(_), None) | (None, Some(_)) => {
+                Err(Error::Protocol("Quote amount must be positive".to_string()))
+            }
+            _ => Err(Error::Protocol(
+                "Quote request must set exactly one of fromAmount and toAmount".to_string(),
+            )),
+        }
+    }
+}
+
+/// The fee breakdown of a [`MakerQuoteResponse`], in the output asset's
+/// smallest units.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct MakerQuoteFees {
+    pub protocol: u64,
+    pub network: u64,
+    /// The maker's service fee.
+    pub swap: u64,
+    /// The markup of the partner whose key the request carried; `0` without
+    /// one.
+    #[serde(default)]
+    pub partner: u64,
+    /// `protocol + network + swap + partner`.
+    pub total: u64,
+}
+
+/// The KaleidoSwap maker's answer to a [`MakerQuoteRequest`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct MakerQuoteResponse {
+    pub pair_id: String,
+    /// What the taker sends, in the input asset's smallest units.
+    pub from_amount: u64,
+    /// What the taker receives after fees, in the output asset's smallest
+    /// units. Exactly the request's `to_amount` when it set one.
+    pub to_amount: u64,
+    /// `to_amount + fees.total`.
+    pub gross_output: u64,
+    pub fees: MakerQuoteFees,
+    /// Output units per input unit, for display.
+    pub rate: f64,
+    /// The pair hash to pass back on the create as `pairHash`.
+    pub hash: String,
+    /// Unix seconds past which the quote is stale.
+    pub valid_until: i64,
+}
+
+impl MakerQuoteResponse {
+    /// Check the answer against `request`: same pair, the fixed amount came
+    /// back unchanged, and the breakdown adds up.
+    pub fn validate(&self, request: &MakerQuoteRequest) -> Result<(), Error> {
+        request.fixed_amount()?;
+        if self.pair_id != request.pair_id {
+            return Err(Error::Protocol(format!(
+                "Quote is for pair {}, requested {}",
+                self.pair_id, request.pair_id
+            )));
+        }
+        let (side, requested, quoted) = match (request.from_amount, request.to_amount) {
+            (Some(from), _) => ("fromAmount", from, self.from_amount),
+            (_, Some(to)) => ("toAmount", to, self.to_amount),
+            (None, None) => unreachable!("checked by fixed_amount"),
+        };
+        if requested != quoted {
+            return Err(Error::Protocol(format!(
+                "Quote {side} mismatch: quoted {quoted}, requested {requested}"
+            )));
+        }
+        let fees = &self.fees;
+        let parts = [fees.protocol, fees.network, fees.swap, fees.partner]
+            .into_iter()
+            .try_fold(0u64, u64::checked_add);
+        if parts != Some(fees.total) {
+            return Err(Error::Protocol(format!(
+                "Quote fees do not add up to their total {}",
+                fees.total
+            )));
+        }
+        if self.to_amount.checked_add(fees.total) != Some(self.gross_output) {
+            return Err(Error::Protocol(format!(
+                "Quote grossOutput {} is not toAmount {} plus fees {}",
+                self.gross_output, self.to_amount, fees.total
+            )));
+        }
+        if self.from_amount == 0 || self.to_amount == 0 {
+            return Err(Error::Protocol("Quote prices a zero amount".to_string()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -3444,6 +3604,11 @@ pub struct CreateReverseRequest {
     /// The invoice amount if the invoice is not provided
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invoice_amount: Option<u64>,
+    /// The amount to receive on-chain, in place of `invoice_amount`: the
+    /// maker locks exactly this much and its invoice asks what that costs.
+    /// Set one of the two, never both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onchain_amount: Option<u64>,
     /// The preimage hash if the invoice is not provided
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
@@ -3615,6 +3780,11 @@ impl CreateReverseResponse {
     /// one that pays out less than the card promised does not. A rate of 1
     /// leaves the previous bound.
     ///
+    /// When the request carried `onchainAmount` instead, `onchainAmount` in
+    /// the response must be exactly that amount, the invoice must carry an
+    /// amount, and with `pair` that amount may be at most what the accepted
+    /// card asks for that payout (see [`maximum_funding`]).
+    ///
     /// Call this alongside [`Self::validate`] (or its variants) before paying
     /// the invoice. A request that supplied its own invoice has nothing to
     /// bind here: the caller already holds the amount it agreed to.
@@ -3623,6 +3793,9 @@ impl CreateReverseResponse {
         request: &CreateReverseRequest,
         pair: Option<&ReversePair>,
     ) -> Result<(), Error> {
+        if let Some(onchain_amount) = request.onchain_amount {
+            return self.validate_onchain_amount(request, onchain_amount, pair);
+        }
         let Some(invoice_amount) = request.invoice_amount else {
             // A caller-supplied invoice fixes the amount itself; the accepted
             // pair still bounds what the maker may promise on-chain for it.
@@ -3671,6 +3844,56 @@ impl CreateReverseResponse {
             self.check_payout_floor(invoice_amount, pair)?;
         }
         Ok(())
+    }
+
+    fn validate_onchain_amount(
+        &self,
+        request: &CreateReverseRequest,
+        onchain_amount: u64,
+        pair: Option<&ReversePair>,
+    ) -> Result<(), Error> {
+        if request.invoice_amount.is_some() || request.invoice.is_some() {
+            return Err(Error::Protocol(
+                "Reverse swap request sets onchainAmount together with an invoice amount"
+                    .to_string(),
+            ));
+        }
+        if onchain_amount == 0 {
+            return Err(Error::Protocol(
+                "Reverse swap onchainAmount must be positive".to_string(),
+            ));
+        }
+        if self.onchain_amount != onchain_amount {
+            return Err(Error::Protocol(format!(
+                "Reverse swap onchainAmount mismatch: response locks {}, requested {onchain_amount}",
+                self.onchain_amount
+            )));
+        }
+        let invoice_amount = self.invoice_amount_sat()?;
+        if let Some(pair) = pair {
+            let maximum =
+                maximum_funding(onchain_amount, pair.rate, |amount| pair.fees.total(amount))?;
+            if invoice_amount > maximum {
+                return Err(Error::Protocol(format!(
+                    "Reverse swap invoice of {invoice_amount} sat is above the {maximum} the accepted pair card implies for onchainAmount {onchain_amount}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The amount the maker's invoice asks, in sats rounded up.
+    ///
+    /// An error when the response carries no invoice, or one without an
+    /// amount: a payer must never take the amount from anywhere else.
+    pub fn invoice_amount_sat(&self) -> Result<u64, Error> {
+        let invoice = self.invoice.as_deref().ok_or_else(|| {
+            Error::Protocol("Reverse swap response carries no invoice".to_string())
+        })?;
+        Bolt11Invoice::from_str(invoice)?
+            .amount_milli_satoshis()
+            .map(|msat| msat.div_ceil(1_000))
+            .ok_or_else(|| Error::Protocol("Reverse swap invoice carries no amount".to_string()))
     }
 
     fn check_payout_floor(&self, invoice_amount: u64, pair: &ReversePair) -> Result<(), Error> {
@@ -5033,6 +5256,7 @@ mod tests {
             claim_public_key: key,
             invoice: None,
             invoice_amount: Some(100_000),
+            onchain_amount: None,
             preimage_hash: None,
             pair_hash: Some(hash.to_owned()),
             description: None,
@@ -5067,6 +5291,7 @@ mod tests {
             claim_public_key: key,
             invoice: None,
             invoice_amount: Some(100_000),
+            onchain_amount: None,
             preimage_hash: None,
             pair_hash: None,
             description: None,
@@ -5170,6 +5395,7 @@ mod tests {
             .unwrap(),
             invoice: None,
             invoice_amount,
+            onchain_amount: None,
             preimage_hash: None,
             description: None,
             description_hash: None,
@@ -5283,6 +5509,161 @@ mod tests {
             .validate_amounts(&request, Some(&pair))
             .unwrap_err();
         assert!(err.to_string().contains("below"), "{err}");
+    }
+
+    /// With `onchainAmount` the maker picks the invoice: the payout has to be
+    /// exactly what was asked, and the card bounds what it may invoice.
+    #[test]
+    fn reverse_onchain_amount_is_locked_exactly_and_bounds_the_invoice() {
+        use lightning_invoice::Currency as LnCurrency;
+        let hash = sha256::Hash::hash(&[9u8; 32]);
+        let invoice_for =
+            |sat: u64| Some(signed_invoice(LnCurrency::Regtest, Some(sat * 1_000), hash));
+        let pair: ReversePair = serde_json::from_value(serde_json::json!({
+            "hash": "h",
+            "rate": 1.0,
+            "limits": { "maximal": 25_000_000, "minimal": 10_000 },
+            "fees": { "percentage": 0.5, "minerFees": { "lockup": 300, "claim": 200 } },
+        }))
+        .unwrap();
+        let request = CreateReverseRequest {
+            onchain_amount: Some(99_000),
+            ..reverse_create_request(None)
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap()["onchainAmount"],
+            99_000
+        );
+
+        // 99_000 + 0.5% of 100_000 + 500 = 100_000 is the most it costs.
+        for invoice in [99_990, 100_000] {
+            reverse_create_response(invoice_for(invoice), 99_000)
+                .validate_amounts(&request, Some(&pair))
+                .unwrap();
+        }
+        let err = reverse_create_response(invoice_for(100_001), 99_000)
+            .validate_amounts(&request, Some(&pair))
+            .unwrap_err();
+        assert!(err.to_string().contains("above"), "{err}");
+
+        // Exactly the amount asked, not more and not less.
+        for payout in [98_999, 99_001] {
+            let err = reverse_create_response(invoice_for(100_000), payout)
+                .validate_amounts(&request, None)
+                .unwrap_err();
+            assert!(err.to_string().contains("mismatch"), "{err}");
+        }
+
+        // The payer still needs an invoice with an amount to pay.
+        let err = reverse_create_response(None, 99_000)
+            .validate_amounts(&request, None)
+            .unwrap_err();
+        assert!(err.to_string().contains("no invoice"), "{err}");
+        let err = reverse_create_response(
+            Some(signed_invoice(LnCurrency::Regtest, None, hash)),
+            99_000,
+        )
+        .validate_amounts(&request, None)
+        .unwrap_err();
+        assert!(err.to_string().contains("no amount"), "{err}");
+
+        // One amount, never both, never zero.
+        let both = CreateReverseRequest {
+            invoice_amount: Some(100_000),
+            ..request.clone()
+        };
+        assert!(reverse_create_response(invoice_for(100_000), 99_000)
+            .validate_amounts(&both, None)
+            .is_err());
+        let zero = CreateReverseRequest {
+            onchain_amount: Some(0),
+            ..reverse_create_request(None)
+        };
+        assert!(reverse_create_response(invoice_for(100_000), 0)
+            .validate_amounts(&zero, None)
+            .is_err());
+    }
+
+    fn maker_quote_response(from: u64, to: u64) -> MakerQuoteResponse {
+        serde_json::from_value(serde_json::json!({
+            "pairId": "BTC@LN/BTC@L1",
+            "fromAmount": from,
+            "toAmount": to,
+            "grossOutput": to + 683,
+            "fees": { "protocol": 0, "network": 180, "swap": 503, "total": 683 },
+            "rate": 1.0,
+            "hash": "h",
+            "validUntil": 1_800_000_000,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn maker_quote_request_sends_exactly_one_amount() {
+        let to = MakerQuoteRequest::to_amount(QuoteSwapType::Reverse, "BTC@LN/BTC@L1", 100_000);
+        assert_eq!(
+            serde_json::to_value(&to).unwrap(),
+            serde_json::json!({
+                "swapType": "reverse",
+                "pairId": "BTC@LN/BTC@L1",
+                "toAmount": 100_000,
+            })
+        );
+        let from = MakerQuoteRequest::from_amount(QuoteSwapType::Submarine, "BTC@L1/BTC@LN", 5_000);
+        assert_eq!(
+            serde_json::to_value(&from).unwrap(),
+            serde_json::json!({
+                "swapType": "submarine",
+                "pairId": "BTC@L1/BTC@LN",
+                "fromAmount": 5_000,
+            })
+        );
+        for bad in [
+            MakerQuoteRequest {
+                from_amount: Some(1),
+                ..to.clone()
+            },
+            MakerQuoteRequest {
+                to_amount: None,
+                ..to.clone()
+            },
+            MakerQuoteRequest::to_amount(QuoteSwapType::Reverse, "BTC@LN/BTC@L1", 0),
+        ] {
+            assert!(bad.fixed_amount().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn maker_quote_answer_must_keep_the_fixed_amount_and_add_up() {
+        let to = MakerQuoteRequest::to_amount(QuoteSwapType::Reverse, "BTC@LN/BTC@L1", 100_000);
+        maker_quote_response(100_683, 100_000)
+            .validate(&to)
+            .unwrap();
+        let err = maker_quote_response(100_683, 99_999)
+            .validate(&to)
+            .unwrap_err();
+        assert!(err.to_string().contains("toAmount mismatch"), "{err}");
+
+        let from = MakerQuoteRequest::from_amount(QuoteSwapType::Reverse, "BTC@LN/BTC@L1", 100_683);
+        maker_quote_response(100_683, 100_000)
+            .validate(&from)
+            .unwrap();
+        let err = maker_quote_response(100_684, 100_000)
+            .validate(&from)
+            .unwrap_err();
+        assert!(err.to_string().contains("fromAmount mismatch"), "{err}");
+
+        let mut other_pair = maker_quote_response(100_683, 100_000);
+        other_pair.pair_id = "BTC@LN/L-BTC@LIQUID".into();
+        assert!(other_pair.validate(&to).is_err());
+
+        let mut short_total = maker_quote_response(100_683, 100_000);
+        short_total.fees.total = 600;
+        assert!(short_total.validate(&to).is_err());
+
+        let mut inflated_gross = maker_quote_response(100_683, 100_000);
+        inflated_gross.gross_output += 1;
+        assert!(inflated_gross.validate(&to).is_err());
     }
 
     #[test]

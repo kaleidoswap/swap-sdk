@@ -126,6 +126,8 @@ pub struct QuoteBinding {
     pub pair_hash: String,
     pub invoice: Option<String>,
     pub zero_conf_limit: u64,
+    #[uniffi(default = false)]
+    pub exact_receive: bool,
 }
 
 #[uniffi::remote(Record)]

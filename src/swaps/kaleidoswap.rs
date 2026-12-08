@@ -355,6 +355,10 @@ pub struct QuoteBinding {
     pub pair_hash: String,
     pub invoice: Option<String>,
     pub zero_conf_limit: u64,
+    /// The quote fixed `to_amount`: `start` asks the maker to deliver
+    /// exactly that, and never to invoice more than `from_amount` for it.
+    #[serde(default)]
+    pub exact_receive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -3090,18 +3094,24 @@ impl KaleidoSwap {
         }
         let miner = miner_fee_total(&card.fees.miner_fees);
         let from_amount = if fixes_receive {
-            // Invert `to = from - ceil(from * pct) - miner` closely enough; the
-            // maker's response carries the exact payout and the record keeps
-            // that one.
+            // Invert `to = from - ceil(from * pct) - miner`. Rounding up makes
+            // this the most the maker may invoice: `start` asks it for exactly
+            // `amount` and refuses an invoice above this.
             let gross = (amount + miner) as u128 * 1_000_000;
             let divisor = 1_000_000u128 - (percent * 10_000.0).round() as u128;
             gross.div_ceil(divisor) as u64
         } else {
             amount
         };
-        let (own_fee, partner_fee) =
+        let (mut own_fee, partner_fee) =
             split_service_fee(from_amount, percent, card.fees.partner_percentage);
-        let to_amount = from_amount.saturating_sub(own_fee + partner_fee + miner);
+        let mut to_amount = from_amount.saturating_sub(own_fee + partner_fee + miner);
+        if fixes_receive && to_amount > amount {
+            // The maker keeps what the rounded-up input buys beyond the
+            // target, so it counts as its fee: `from − to` still adds up.
+            own_fee += to_amount - amount;
+            to_amount = amount;
+        }
         let limits = Limits {
             min: card.limits.minimal,
             max: card.limits.maximal,
@@ -3126,6 +3136,7 @@ impl KaleidoSwap {
                 pair_hash: card.hash,
                 invoice: None,
                 zero_conf_limit: 0,
+                exact_receive: fixes_receive,
             },
         }))
     }
@@ -3200,6 +3211,7 @@ impl KaleidoSwap {
                 pair_hash: card.hash,
                 invoice: Some(invoice),
                 zero_conf_limit: card.limits.maximal_zero_conf,
+                exact_receive: false,
             },
         }))
     }
@@ -3312,7 +3324,8 @@ impl KaleidoSwap {
                 to: to_symbol.to_string(),
                 claim_public_key: pubkey,
                 invoice: None,
-                invoice_amount: Some(quote.from_amount),
+                invoice_amount: (!quote.binding.exact_receive).then_some(quote.from_amount),
+                onchain_amount: quote.binding.exact_receive.then_some(quote.to_amount),
                 preimage_hash: Some(preimage.sha256),
                 pair_hash: Some(quote.binding.pair_hash.clone()),
                 description: None,
@@ -3346,6 +3359,27 @@ impl KaleidoSwap {
                     ),
                     &r.id,
                 ));
+            }
+            if quote.binding.exact_receive {
+                // The maker chose the invoice; it may not ask more than the
+                // quote said the payer would pay.
+                let invoiced = r.invoice_amount_sat().map_err(|e| {
+                    SwapError::for_swap(
+                        SwapErrorCode::LockupMismatch,
+                        format!("the maker's invoice cannot be checked: {e:?}"),
+                        &r.id,
+                    )
+                })?;
+                if invoiced > quote.from_amount {
+                    return Err(SwapError::for_swap(
+                        SwapErrorCode::LockupMismatch,
+                        format!(
+                            "the maker invoices {invoiced} but the quote said {}",
+                            quote.from_amount
+                        ),
+                        &r.id,
+                    ));
+                }
             }
             (r.id.clone(), CreateResponse::BoltzReverse(r), None)
         } else {
@@ -3818,7 +3852,10 @@ mod tests {
                 "refundPublicKey":
                     "0276177bcce18ee504d87511991653ca9736a32f58066331e8bc93f1a3cf5dd1f2",
                 "timeoutBlockHeight": 200,
-                "onchainAmount": req.invoice_amount.unwrap() - 550 - *self.reverse_shortfall.lock().unwrap(),
+                "onchainAmount": req
+                    .onchain_amount
+                    .unwrap_or_else(|| req.invoice_amount.unwrap() - 550)
+                    - *self.reverse_shortfall.lock().unwrap(),
                 "swapAuth": "secret-auth",
             }))
             .unwrap())
@@ -5089,6 +5126,71 @@ mod tests {
             store.get("a-pruned").await.unwrap().is_some(),
             "the unreadable one stays in the store"
         );
+    }
+
+    #[macros::async_test_all]
+    async fn a_fixed_receive_amount_is_asked_of_the_maker_exactly() {
+        let h = harness();
+        let q = h
+            .kaleido
+            .quote(QuoteRequest {
+                amount: Amount::Receive(49_450),
+                ..reverse_request(0)
+            })
+            .await
+            .unwrap()
+            .quote()
+            .unwrap();
+        assert!(q.binding.exact_receive);
+        assert_eq!(q.to_amount, 49_450);
+        assert_eq!(q.from_amount, 50_000);
+        h.kaleido
+            .start(
+                &q,
+                StartOptions {
+                    destination: Some("tex1q50rtrmj2f8vl9tem8qpfw36ylw5jg9j24kmnvl".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let created = h.maker.created.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(created["onchainAmount"], 49_450);
+        assert!(created.get("invoiceAmount").is_none(), "{created}");
+
+        // A pay-side quote still fixes the invoice.
+        let q = reverse_quote(&h).await;
+        assert!(!q.binding.exact_receive);
+    }
+
+    #[macros::async_test_all]
+    async fn a_fixed_receive_amount_refuses_an_invoice_above_the_quote() {
+        let h = harness();
+        // 49_449 is quoted at 49_999; the maker invoices 50_000 for it.
+        let q = h
+            .kaleido
+            .quote(QuoteRequest {
+                amount: Amount::Receive(49_449),
+                ..reverse_request(0)
+            })
+            .await
+            .unwrap()
+            .quote()
+            .unwrap();
+        assert_eq!(q.from_amount, 49_999);
+        let err = h
+            .kaleido
+            .start(
+                &q,
+                StartOptions {
+                    destination: Some("tex1q50rtrmj2f8vl9tem8qpfw36ylw5jg9j24kmnvl".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, SwapErrorCode::LockupMismatch, "{err}");
+        assert!(h.store.list().await.unwrap().is_empty());
     }
 
     #[macros::async_test_all]

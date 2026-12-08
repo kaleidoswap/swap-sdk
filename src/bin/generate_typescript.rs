@@ -71,6 +71,10 @@ fn main() {
         SwapRestoreType,
         SwapRestoreResponse,
         SwapRestoreIndexResponse,
+        QuoteSwapType,
+        MakerQuoteRequest,
+        MakerQuoteFees,
+        MakerQuoteResponse,
     );
     assert_complete(&emitted, &dependencies);
     println!("{}", declarations.join("\n\n"));

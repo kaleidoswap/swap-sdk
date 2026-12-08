@@ -889,6 +889,10 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_post_quote() != 7351:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
     if (
         lib.uniffi_kaleidoswap_checksum_method_swapclient_post_submarine_rgb_lock()
         != 19910
@@ -2199,6 +2203,11 @@ _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_last_attribution.argtypes = (
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_last_attribution.restype = (
     _UniffiRustBuffer
 )
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_post_quote.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_post_quote.restype = ctypes.c_uint64
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_post_submarine_rgb_lock.argtypes = (
     ctypes.c_void_p,
     _UniffiRustBuffer,
@@ -3099,6 +3108,10 @@ _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_get_swap.restype = (
 )
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_last_attribution.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_last_attribution.restype = (
+    ctypes.c_uint16
+)
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_post_quote.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_post_quote.restype = (
     ctypes.c_uint16
 )
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_post_submarine_rgb_lock.argtypes = ()
@@ -5666,7 +5679,18 @@ class CreateReverseRequest:
     to_currency: "typing.Optional[Currency]"
     preimage_hash: "str"
     claim_public_key: "PublicKey"
-    invoice_amount: "int"
+    invoice_amount: "typing.Optional[int]"
+    """
+    Sats to pay over Lightning. Exactly one of this and `onchain_amount`.
+    """
+
+    onchain_amount: "typing.Optional[int]"
+    """
+    The amount to receive on-chain: the maker locks exactly this much
+    and its invoice asks what that costs. Exactly one of this and
+    `invoice_amount`.
+    """
+
     pair_hash: "typing.Optional[str]"
     """
     Rate card the caller priced against, as submarine and chain accept.
@@ -5700,7 +5724,8 @@ class CreateReverseRequest:
         to_currency: "typing.Optional[Currency]" = _DEFAULT,
         preimage_hash: "str",
         claim_public_key: "PublicKey",
-        invoice_amount: "int",
+        invoice_amount: "typing.Optional[int]" = _DEFAULT,
+        onchain_amount: "typing.Optional[int]" = _DEFAULT,
         pair_hash: "typing.Optional[str]" = _DEFAULT,
         description: "typing.Optional[str]" = _DEFAULT,
         description_hash: "typing.Optional[str]" = _DEFAULT,
@@ -5722,7 +5747,14 @@ class CreateReverseRequest:
             self.to_currency = to_currency
         self.preimage_hash = preimage_hash
         self.claim_public_key = claim_public_key
-        self.invoice_amount = invoice_amount
+        if invoice_amount is _DEFAULT:
+            self.invoice_amount = None
+        else:
+            self.invoice_amount = invoice_amount
+        if onchain_amount is _DEFAULT:
+            self.onchain_amount = None
+        else:
+            self.onchain_amount = onchain_amount
         if pair_hash is _DEFAULT:
             self.pair_hash = None
         else:
@@ -5757,7 +5789,7 @@ class CreateReverseRequest:
             self.rgb_contract_id = rgb_contract_id
 
     def __str__(self):
-        return "CreateReverseRequest(_from={}, to={}, from_currency={}, to_currency={}, preimage_hash={}, claim_public_key={}, invoice_amount={}, pair_hash={}, description={}, description_hash={}, address={}, address_signature={}, referral_id={}, lusdt_asset_id={}, rgb_contract_id={})".format(
+        return "CreateReverseRequest(_from={}, to={}, from_currency={}, to_currency={}, preimage_hash={}, claim_public_key={}, invoice_amount={}, onchain_amount={}, pair_hash={}, description={}, description_hash={}, address={}, address_signature={}, referral_id={}, lusdt_asset_id={}, rgb_contract_id={})".format(
             self._from,
             self.to,
             self.from_currency,
@@ -5765,6 +5797,7 @@ class CreateReverseRequest:
             self.preimage_hash,
             self.claim_public_key,
             self.invoice_amount,
+            self.onchain_amount,
             self.pair_hash,
             self.description,
             self.description_hash,
@@ -5789,6 +5822,8 @@ class CreateReverseRequest:
         if self.claim_public_key != other.claim_public_key:
             return False
         if self.invoice_amount != other.invoice_amount:
+            return False
+        if self.onchain_amount != other.onchain_amount:
             return False
         if self.pair_hash != other.pair_hash:
             return False
@@ -5819,7 +5854,8 @@ class _UniffiConverterTypeCreateReverseRequest(_UniffiConverterRustBuffer):
             to_currency=_UniffiConverterOptionalTypeCurrency.read(buf),
             preimage_hash=_UniffiConverterString.read(buf),
             claim_public_key=_UniffiConverterTypePublicKey.read(buf),
-            invoice_amount=_UniffiConverterUInt64.read(buf),
+            invoice_amount=_UniffiConverterOptionalUInt64.read(buf),
+            onchain_amount=_UniffiConverterOptionalUInt64.read(buf),
             pair_hash=_UniffiConverterOptionalString.read(buf),
             description=_UniffiConverterOptionalString.read(buf),
             description_hash=_UniffiConverterOptionalString.read(buf),
@@ -5838,7 +5874,8 @@ class _UniffiConverterTypeCreateReverseRequest(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalTypeCurrency.check_lower(value.to_currency)
         _UniffiConverterString.check_lower(value.preimage_hash)
         _UniffiConverterTypePublicKey.check_lower(value.claim_public_key)
-        _UniffiConverterUInt64.check_lower(value.invoice_amount)
+        _UniffiConverterOptionalUInt64.check_lower(value.invoice_amount)
+        _UniffiConverterOptionalUInt64.check_lower(value.onchain_amount)
         _UniffiConverterOptionalString.check_lower(value.pair_hash)
         _UniffiConverterOptionalString.check_lower(value.description)
         _UniffiConverterOptionalString.check_lower(value.description_hash)
@@ -5856,7 +5893,8 @@ class _UniffiConverterTypeCreateReverseRequest(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalTypeCurrency.write(value.to_currency, buf)
         _UniffiConverterString.write(value.preimage_hash, buf)
         _UniffiConverterTypePublicKey.write(value.claim_public_key, buf)
-        _UniffiConverterUInt64.write(value.invoice_amount, buf)
+        _UniffiConverterOptionalUInt64.write(value.invoice_amount, buf)
+        _UniffiConverterOptionalUInt64.write(value.onchain_amount, buf)
         _UniffiConverterOptionalString.write(value.pair_hash, buf)
         _UniffiConverterOptionalString.write(value.description, buf)
         _UniffiConverterOptionalString.write(value.description_hash, buf)
@@ -7864,6 +7902,242 @@ class _UniffiConverterTypeLiquidPsetTemplate(_UniffiConverterRustBuffer):
         _UniffiConverterBool.write(value.payment_requires_blinding, buf)
 
 
+class MakerQuoteFees:
+    protocol: "int"
+    network: "int"
+    swap: "int"
+    partner: "int"
+    total: "int"
+
+    def __init__(
+        self,
+        *,
+        protocol: "int",
+        network: "int",
+        swap: "int",
+        partner: "int",
+        total: "int",
+    ):
+        self.protocol = protocol
+        self.network = network
+        self.swap = swap
+        self.partner = partner
+        self.total = total
+
+    def __str__(self):
+        return "MakerQuoteFees(protocol={}, network={}, swap={}, partner={}, total={})".format(
+            self.protocol, self.network, self.swap, self.partner, self.total
+        )
+
+    def __eq__(self, other):
+        if self.protocol != other.protocol:
+            return False
+        if self.network != other.network:
+            return False
+        if self.swap != other.swap:
+            return False
+        if self.partner != other.partner:
+            return False
+        if self.total != other.total:
+            return False
+        return True
+
+
+class _UniffiConverterTypeMakerQuoteFees(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return MakerQuoteFees(
+            protocol=_UniffiConverterUInt64.read(buf),
+            network=_UniffiConverterUInt64.read(buf),
+            swap=_UniffiConverterUInt64.read(buf),
+            partner=_UniffiConverterUInt64.read(buf),
+            total=_UniffiConverterUInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterUInt64.check_lower(value.protocol)
+        _UniffiConverterUInt64.check_lower(value.network)
+        _UniffiConverterUInt64.check_lower(value.swap)
+        _UniffiConverterUInt64.check_lower(value.partner)
+        _UniffiConverterUInt64.check_lower(value.total)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterUInt64.write(value.protocol, buf)
+        _UniffiConverterUInt64.write(value.network, buf)
+        _UniffiConverterUInt64.write(value.swap, buf)
+        _UniffiConverterUInt64.write(value.partner, buf)
+        _UniffiConverterUInt64.write(value.total, buf)
+
+
+class MakerQuoteRequest:
+    swap_type: "QuoteSwapType"
+    pair_id: "str"
+    from_amount: "typing.Optional[int]"
+    to_amount: "typing.Optional[int]"
+
+    def __init__(
+        self,
+        *,
+        swap_type: "QuoteSwapType",
+        pair_id: "str",
+        from_amount: "typing.Optional[int]" = _DEFAULT,
+        to_amount: "typing.Optional[int]" = _DEFAULT,
+    ):
+        self.swap_type = swap_type
+        self.pair_id = pair_id
+        if from_amount is _DEFAULT:
+            self.from_amount = None
+        else:
+            self.from_amount = from_amount
+        if to_amount is _DEFAULT:
+            self.to_amount = None
+        else:
+            self.to_amount = to_amount
+
+    def __str__(self):
+        return "MakerQuoteRequest(swap_type={}, pair_id={}, from_amount={}, to_amount={})".format(
+            self.swap_type, self.pair_id, self.from_amount, self.to_amount
+        )
+
+    def __eq__(self, other):
+        if self.swap_type != other.swap_type:
+            return False
+        if self.pair_id != other.pair_id:
+            return False
+        if self.from_amount != other.from_amount:
+            return False
+        if self.to_amount != other.to_amount:
+            return False
+        return True
+
+
+class _UniffiConverterTypeMakerQuoteRequest(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return MakerQuoteRequest(
+            swap_type=_UniffiConverterTypeQuoteSwapType.read(buf),
+            pair_id=_UniffiConverterString.read(buf),
+            from_amount=_UniffiConverterOptionalUInt64.read(buf),
+            to_amount=_UniffiConverterOptionalUInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterTypeQuoteSwapType.check_lower(value.swap_type)
+        _UniffiConverterString.check_lower(value.pair_id)
+        _UniffiConverterOptionalUInt64.check_lower(value.from_amount)
+        _UniffiConverterOptionalUInt64.check_lower(value.to_amount)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterTypeQuoteSwapType.write(value.swap_type, buf)
+        _UniffiConverterString.write(value.pair_id, buf)
+        _UniffiConverterOptionalUInt64.write(value.from_amount, buf)
+        _UniffiConverterOptionalUInt64.write(value.to_amount, buf)
+
+
+class MakerQuoteResponse:
+    pair_id: "str"
+    from_amount: "int"
+    to_amount: "int"
+    gross_output: "int"
+    fees: "MakerQuoteFees"
+    rate: "float"
+    hash: "str"
+    valid_until: "int"
+
+    def __init__(
+        self,
+        *,
+        pair_id: "str",
+        from_amount: "int",
+        to_amount: "int",
+        gross_output: "int",
+        fees: "MakerQuoteFees",
+        rate: "float",
+        hash: "str",
+        valid_until: "int",
+    ):
+        self.pair_id = pair_id
+        self.from_amount = from_amount
+        self.to_amount = to_amount
+        self.gross_output = gross_output
+        self.fees = fees
+        self.rate = rate
+        self.hash = hash
+        self.valid_until = valid_until
+
+    def __str__(self):
+        return "MakerQuoteResponse(pair_id={}, from_amount={}, to_amount={}, gross_output={}, fees={}, rate={}, hash={}, valid_until={})".format(
+            self.pair_id,
+            self.from_amount,
+            self.to_amount,
+            self.gross_output,
+            self.fees,
+            self.rate,
+            self.hash,
+            self.valid_until,
+        )
+
+    def __eq__(self, other):
+        if self.pair_id != other.pair_id:
+            return False
+        if self.from_amount != other.from_amount:
+            return False
+        if self.to_amount != other.to_amount:
+            return False
+        if self.gross_output != other.gross_output:
+            return False
+        if self.fees != other.fees:
+            return False
+        if self.rate != other.rate:
+            return False
+        if self.hash != other.hash:
+            return False
+        if self.valid_until != other.valid_until:
+            return False
+        return True
+
+
+class _UniffiConverterTypeMakerQuoteResponse(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return MakerQuoteResponse(
+            pair_id=_UniffiConverterString.read(buf),
+            from_amount=_UniffiConverterUInt64.read(buf),
+            to_amount=_UniffiConverterUInt64.read(buf),
+            gross_output=_UniffiConverterUInt64.read(buf),
+            fees=_UniffiConverterTypeMakerQuoteFees.read(buf),
+            rate=_UniffiConverterDouble.read(buf),
+            hash=_UniffiConverterString.read(buf),
+            valid_until=_UniffiConverterInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.pair_id)
+        _UniffiConverterUInt64.check_lower(value.from_amount)
+        _UniffiConverterUInt64.check_lower(value.to_amount)
+        _UniffiConverterUInt64.check_lower(value.gross_output)
+        _UniffiConverterTypeMakerQuoteFees.check_lower(value.fees)
+        _UniffiConverterDouble.check_lower(value.rate)
+        _UniffiConverterString.check_lower(value.hash)
+        _UniffiConverterInt64.check_lower(value.valid_until)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.pair_id, buf)
+        _UniffiConverterUInt64.write(value.from_amount, buf)
+        _UniffiConverterUInt64.write(value.to_amount, buf)
+        _UniffiConverterUInt64.write(value.gross_output, buf)
+        _UniffiConverterTypeMakerQuoteFees.write(value.fees, buf)
+        _UniffiConverterDouble.write(value.rate, buf)
+        _UniffiConverterString.write(value.hash, buf)
+        _UniffiConverterInt64.write(value.valid_until, buf)
+
+
 class MrhDestination:
     address: "str"
     amount_sat: "int"
@@ -8297,6 +8571,7 @@ class QuoteBinding:
     pair_hash: "str"
     invoice: "typing.Optional[str]"
     zero_conf_limit: "int"
+    exact_receive: "bool"
 
     def __init__(
         self,
@@ -8304,14 +8579,19 @@ class QuoteBinding:
         pair_hash: "str",
         invoice: "typing.Optional[str]",
         zero_conf_limit: "int",
+        exact_receive: "bool" = _DEFAULT,
     ):
         self.pair_hash = pair_hash
         self.invoice = invoice
         self.zero_conf_limit = zero_conf_limit
+        if exact_receive is _DEFAULT:
+            self.exact_receive = False
+        else:
+            self.exact_receive = exact_receive
 
     def __str__(self):
-        return "QuoteBinding(pair_hash={}, invoice={}, zero_conf_limit={})".format(
-            self.pair_hash, self.invoice, self.zero_conf_limit
+        return "QuoteBinding(pair_hash={}, invoice={}, zero_conf_limit={}, exact_receive={})".format(
+            self.pair_hash, self.invoice, self.zero_conf_limit, self.exact_receive
         )
 
     def __eq__(self, other):
@@ -8320,6 +8600,8 @@ class QuoteBinding:
         if self.invoice != other.invoice:
             return False
         if self.zero_conf_limit != other.zero_conf_limit:
+            return False
+        if self.exact_receive != other.exact_receive:
             return False
         return True
 
@@ -8331,6 +8613,7 @@ class _UniffiConverterTypeQuoteBinding(_UniffiConverterRustBuffer):
             pair_hash=_UniffiConverterString.read(buf),
             invoice=_UniffiConverterOptionalString.read(buf),
             zero_conf_limit=_UniffiConverterUInt64.read(buf),
+            exact_receive=_UniffiConverterBool.read(buf),
         )
 
     @staticmethod
@@ -8338,12 +8621,14 @@ class _UniffiConverterTypeQuoteBinding(_UniffiConverterRustBuffer):
         _UniffiConverterString.check_lower(value.pair_hash)
         _UniffiConverterOptionalString.check_lower(value.invoice)
         _UniffiConverterUInt64.check_lower(value.zero_conf_limit)
+        _UniffiConverterBool.check_lower(value.exact_receive)
 
     @staticmethod
     def write(value, buf):
         _UniffiConverterString.write(value.pair_hash, buf)
         _UniffiConverterOptionalString.write(value.invoice, buf)
         _UniffiConverterUInt64.write(value.zero_conf_limit, buf)
+        _UniffiConverterBool.write(value.exact_receive, buf)
 
 
 class QuoteProfile:
@@ -12720,6 +13005,46 @@ class _UniffiConverterTypeQuoteRefusalReason(_UniffiConverterRustBuffer):
             buf.write_i32(4)
         if value == QuoteRefusalReason.MAKER_PAUSED:
             buf.write_i32(5)
+
+
+class QuoteSwapType(enum.Enum):
+    SUBMARINE = 0
+
+    REVERSE = 1
+
+    CHAIN = 2
+
+
+class _UniffiConverterTypeQuoteSwapType(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return QuoteSwapType.SUBMARINE
+        if variant == 2:
+            return QuoteSwapType.REVERSE
+        if variant == 3:
+            return QuoteSwapType.CHAIN
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value == QuoteSwapType.SUBMARINE:
+            return
+        if value == QuoteSwapType.REVERSE:
+            return
+        if value == QuoteSwapType.CHAIN:
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value == QuoteSwapType.SUBMARINE:
+            buf.write_i32(1)
+        if value == QuoteSwapType.REVERSE:
+            buf.write_i32(2)
+        if value == QuoteSwapType.CHAIN:
+            buf.write_i32(3)
 
 
 class RefusalReason(enum.Enum):
@@ -17950,6 +18275,16 @@ class SwapClientProtocol(typing.Protocol):
 
         raise NotImplementedError
 
+    def post_quote(self, request: "MakerQuoteRequest"):
+        """
+        Price one amount on the KaleidoSwap maker's `POST /v2/quote`, either
+        side fixed: build the request with `from_amount` (what you send) or
+        `to_amount` (what you receive). The answer is checked against the
+        request before it is returned.
+        """
+
+        raise NotImplementedError
+
     def post_submarine_rgb_lock(
         self, swap_id: "str", lock: "RgbLockConsignment", swap_auth: "str"
     ):
@@ -18787,6 +19122,30 @@ class SwapClient:
                 _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_last_attribution,
                 self._uniffi_clone_pointer(),
             )
+        )
+
+    async def post_quote(self, request: "MakerQuoteRequest") -> "MakerQuoteResponse":
+        """
+        Price one amount on the KaleidoSwap maker's `POST /v2/quote`, either
+        side fixed: build the request with `from_amount` (what you send) or
+        `to_amount` (what you receive). The answer is checked against the
+        request before it is returned.
+        """
+
+        _UniffiConverterTypeMakerQuoteRequest.check_lower(request)
+
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_post_quote(
+                self._uniffi_clone_pointer(),
+                _UniffiConverterTypeMakerQuoteRequest.lower(request),
+            ),
+            _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
+            # lift function
+            _UniffiConverterTypeMakerQuoteResponse.lift,
+            # Error FFI converter
+            _UniffiConverterTypeError,
         )
 
     async def post_submarine_rgb_lock(
@@ -20101,6 +20460,7 @@ __all__ = [
     "Network",
     "Protocol",
     "QuoteRefusalReason",
+    "QuoteSwapType",
     "RefusalReason",
     "RfqState",
     "RgbSpendFunding",
@@ -20169,6 +20529,9 @@ __all__ = [
     "LiquidOutputSecrets",
     "LiquidPsetParams",
     "LiquidPsetTemplate",
+    "MakerQuoteFees",
+    "MakerQuoteRequest",
+    "MakerQuoteResponse",
     "MrhDestination",
     "MrhResponse",
     "MusigSession",

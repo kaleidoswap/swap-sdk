@@ -37,6 +37,10 @@ extern "C" {
     pub type SwapRestoreIndexResponseJs;
     #[wasm_bindgen(typescript_type = "RgbLockConsignment")]
     pub type RgbLockConsignmentJs;
+    #[wasm_bindgen(typescript_type = "MakerQuoteRequest")]
+    pub type MakerQuoteRequestJs;
+    #[wasm_bindgen(typescript_type = "MakerQuoteResponse")]
+    pub type MakerQuoteResponseJs;
 }
 
 fn to_typed_js<T: serde::Serialize, J: JsCast>(value: &T) -> Result<J, JsValue> {
@@ -1510,6 +1514,17 @@ impl BoltzClient {
     pub async fn quote(&self, swap_id: StringArg) -> Result<JsValue, JsValue> {
         let swap_id = str_arg(swap_id, "swapId")?;
         to_js(&self.inner.get_quote(&swap_id).await.map_err(core_err)?)
+    }
+    /// `POST /v2/quote` — price one amount on a pair, either side fixed:
+    /// `fromAmount` (what you send) or `toAmount` (what you receive). The
+    /// answer is checked against the request before it is returned.
+    #[wasm_bindgen(js_name = postQuote)]
+    pub async fn post_quote(
+        &self,
+        request: MakerQuoteRequestJs,
+    ) -> Result<MakerQuoteResponseJs, JsValue> {
+        let request: kaleidoswap::boltz::MakerQuoteRequest = from_js(request.into())?;
+        to_typed_js(&self.inner.post_quote(&request).await.map_err(core_err)?)
     }
     /// Request an authenticated cooperative signature for a colored RGB refund.
     #[wasm_bindgen(js_name = getRgbRefundPartialSig)]

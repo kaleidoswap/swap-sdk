@@ -146,6 +146,7 @@ async fn main() {
                     to: chain_str.clone(),
                     invoice: None,
                     invoice_amount: Some(invoice_amount),
+                    onchain_amount: None,
                     preimage_hash: Some(preimage.sha256),
                     description: Some("boltz-rust PR162 multi-output battle test".to_string()),
                     description_hash: None,
