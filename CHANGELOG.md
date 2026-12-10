@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `bcbb04a`
+  (RGB 0.11.2-rc.3) and rgb-consensus to `=0.11.2-rc.3`.
+
 ### Added
 
 - Liquid-to-Liquid L-USDT chain swaps: `create_chain_swap` /
