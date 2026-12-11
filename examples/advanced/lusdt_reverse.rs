@@ -110,6 +110,7 @@ async fn main() -> Result<()> {
             address_signature: None,
             referral_id: None,
             webhook: None,
+            claim_fee_output: None,
         })
         .await,
         "create BTC/L-USDT reverse swap",

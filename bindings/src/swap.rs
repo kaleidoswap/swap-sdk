@@ -443,6 +443,23 @@ impl SwapScript {
         Ok(BtcLikeTransaction(tx))
     }
 
+    /// Claim an L-USDT lockup that carries an L-BTC claim-fee output, paying
+    /// the network fee from it. `fee_output_sat` is the create response's
+    /// `claim_fee_output.amount`; `params.fee` is ignored.
+    #[uniffi::method]
+    pub async fn construct_liquid_fee_output_claim(
+        &self,
+        preimage: &Preimage,
+        fee_output_sat: u64,
+        params: &SwapTransactionParams,
+    ) -> Result<BtcLikeTransaction, Error> {
+        let tx = self
+            .0
+            .construct_liquid_fee_output_claim(&preimage.0, fee_output_sat, params.into())
+            .await?;
+        Ok(BtcLikeTransaction(tx))
+    }
+
     #[uniffi::method]
     pub async fn construct_refund(
         &self,
