@@ -5506,8 +5506,7 @@ mod tests {
         );
 
         let output: ClaimFeeOutput =
-            serde_json::from_value(serde_json::json!({ "assetId": "aa", "amount": 250 }))
-                .unwrap();
+            serde_json::from_value(serde_json::json!({ "assetId": "aa", "amount": 250 })).unwrap();
         assert_eq!(output.validated_amount(Some("aa")).unwrap(), 250);
         assert!(output.validated_amount(Some("bb")).is_err());
         assert!(output.validated_amount(None).is_err());

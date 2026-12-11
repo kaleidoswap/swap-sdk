@@ -53,6 +53,7 @@ async fn swap(chain: Chain, chain_client: &ChainClient, multi_output: bool) {
         referral_id: None, // Add address signature here.
         pair_hash: None,
         webhook: None,
+        claim_fee_output: None,
     };
 
     let boltz_api_v2 = create_boltz_api();
@@ -204,6 +205,7 @@ async fn swap_mrh(chain: Chain, chain_client: &ChainClient) {
         referral_id: None, // Add address signature here.
         pair_hash: None,
         webhook: None,
+        claim_fee_output: None,
     };
 
     let boltz_api_v2 = create_boltz_api();
@@ -425,6 +427,7 @@ async fn claim_waits_for_own_lockup(chain: Chain) {
         referral_id: None,
         webhook: None,
         pair_hash: None,
+        claim_fee_output: None,
     };
 
     let boltz_api_v2 = create_boltz_api();
@@ -536,6 +539,7 @@ async fn bitcoin_v2_reverse_claim_waits_for_confirmation() {
         referral_id: None,
         pair_hash: None,
         webhook: None,
+        claim_fee_output: None,
     };
 
     let boltz_api_v2 = create_boltz_api();
