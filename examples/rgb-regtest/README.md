@@ -48,12 +48,18 @@ accepts the example's single deterministic price source only with
 
 ```sh
 export RGB_MAKER_BIN=/absolute/path/to/maker/target/debug/kaleidoswap-maker
+export RGB_MAKER_REVISION=$(git -C /absolute/path/to/maker rev-parse HEAD)
 export MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST=true
 examples/rgb-regtest/regtest.sh up
 MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
 cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- bootstrap
 cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- run
 ```
+
+The reports name the commits a run used: rgb-lib's comes from this crate's
+`Cargo.lock` when the bridge is built, the maker's from `RGB_MAKER_REVISION`,
+which both runs require, and the TypeScript run's SDK commit from
+`RGB_SDK_REVISION`, which it requires too.
 
 `bootstrap` issues 2000 test USDT, sends 1000 to the maker, funds the taker's
 fee wallet, and opens a real Lightning channel with liquidity in both

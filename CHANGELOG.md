@@ -63,6 +63,13 @@ All notable changes to this project will be documented in this file.
   must leave at least six hours to claim; a lockup the user funds must be
   refundable within fourteen days and not already.
 
+### Fixed
+
+- `examples/rgb-regtest` reports name the rgb-lib commit the bridge was
+  built with, read from its `Cargo.lock` at build time, instead of a
+  hand-kept one that had fallen behind the pin; the native run takes the
+  maker commit from `RGB_MAKER_REVISION`, which both runs now require.
+
 ## [0.18.0] - 2026-12-02
 
 ### BREAKING — USDT-RGB lock consignments move over the maker API
