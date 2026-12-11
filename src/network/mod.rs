@@ -267,6 +267,17 @@ pub trait BitcoinClient: Send + Sync {
         address: &bitcoin::Address,
     ) -> Result<Vec<(bitcoin::OutPoint, bitcoin::TxOut)>, Error>;
 
+    /// Like [`Self::get_address_utxos`], but only outputs of confirmed
+    /// transactions.
+    async fn get_confirmed_address_utxos(
+        &self,
+        _address: &bitcoin::Address,
+    ) -> Result<Vec<(bitcoin::OutPoint, bitcoin::TxOut)>, Error> {
+        Err(Error::Protocol(
+            "This Bitcoin client cannot tell confirmed outputs".to_string(),
+        ))
+    }
+
     async fn get_tx(&self, txid: bitcoin::Txid) -> Result<bitcoin::Transaction, Error>;
 
     async fn broadcast_tx(&self, signed_tx: &bitcoin::Transaction) -> Result<bitcoin::Txid, Error>;

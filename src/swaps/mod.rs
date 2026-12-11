@@ -12,6 +12,7 @@ pub mod rgb;
 pub mod signing;
 #[cfg(feature = "ws")]
 mod status_stream;
+pub mod timeout;
 mod wrappers;
 
 pub use liquid::{FundedLiquidPset, LiquidOutputSecrets, LiquidPsetTemplate, PreparedLiquidSpend};

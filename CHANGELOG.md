@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- High level: `start` refuses a reverse swap whose invoice carries a magic
+  routing hint (it sends no address signature, so none is expected; new
+  `magic_routing::ensure_no_magic_routing_hint`), and a submarine swap whose
+  refund timeout is not ahead of the lockup chain's tip, read from the
+  configured chain client; on mainnet the timeout must also be within
+  fourteen days. A submarine `start` now fails with `ChainUnreachable` when
+  that tip cannot be read, as a reverse `start` already did.
 - `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `bcbb04a`
   (RGB 0.11.2-rc.3) and rgb-consensus to `=0.11.2-rc.3`.
 
@@ -41,6 +48,20 @@ All notable changes to this project will be documented in this file.
   `onchainAmount` so the destination receives exactly the quoted
   `to_amount`; it refuses an invoice above the quoted `from_amount`. This
   needs a maker that accepts `onchainAmount` on reverse creates.
+- Upstream boltz-rust `dcec049`: `BtcSwapTx::new_claim_confirmed` builds a
+  Bitcoin claim from a confirmed lockup only, taking the confirmed output
+  that carries the swap's exact amount, and errors (for the caller to
+  retry) until the chain client sees one. Backed by the new
+  `BitcoinClient::get_confirmed_address_utxos`, which has a default body
+  that returns an error.
+- `CreateReverseResponse::validate_magic_routing_hint` checks that the
+  invoice's magic routing hint carries our claim key.
+- Timeout bounds against the current tip:
+  `CreateSubmarineResponse::validate_timeout`,
+  `CreateReverseResponse::validate_timeout` and
+  `CreateChainResponse::validate_timeouts`. A lockup the counterparty funds
+  must leave at least six hours to claim; a lockup the user funds must be
+  refundable within fourteen days and not already.
 
 ## [0.18.0] - 2026-12-02
 
