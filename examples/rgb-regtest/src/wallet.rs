@@ -13,7 +13,7 @@ use rgb_lib::{
         rust_only::{AssetColoringInfo, ColoringInfo, PsbtOpExpiry, PsbtOpPrepareResult},
         Online, Recipient, RgbWalletOpsOffline, WitnessData,
     },
-    Assignment, ContractId, Encryption, Wallet,
+    Assignment, ContractId, Encryption, ReceiveAmountPolicy, Wallet,
 };
 use serde_json::json;
 use std::{collections::HashMap, str::FromStr};
@@ -91,6 +91,7 @@ pub fn destination(wallet: &mut Wallet) -> Result<String> {
         None,
         None,
         Assignment::Any,
+        ReceiveAmountPolicy::Whatever,
         now() + 3600,
         vec![],
         1,

@@ -22,7 +22,7 @@ use ldk_server_client::ldk_server_grpc::api::*;
 use rgb_lib::{
     no_wallet::Invoice,
     wallet::{rust_only::ExpectedTransfer, Online, Recipient, RgbWalletOpsOffline, WitnessData},
-    AssetSchema, Assignment, BitcoinNetwork, Wallet,
+    AssetSchema, Assignment, BitcoinNetwork, ReceiveAmountPolicy, Wallet,
 };
 use serde_json::{json, Value};
 use std::{fs, time::Duration};
@@ -92,6 +92,7 @@ async fn bootstrap() -> Result<()> {
         Some(mo),
         None,
         Assignment::Any,
+        ReceiveAmountPolicy::Whatever,
         now() + 3600,
         vec![PROXY.into()],
         1,
