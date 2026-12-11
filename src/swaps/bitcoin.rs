@@ -861,11 +861,9 @@ impl BtcSwapTx {
         claim_address: String,
         bitcoin_client: &BC,
     ) -> Result<BtcSwapTx, Error> {
+        let confirmed = swap_script.fetch_confirmed_utxos(bitcoin_client).await?;
         let utxo = swap_script
-            .fetch_confirmed_utxos(bitcoin_client)
-            .await?
-            .first()
-            .cloned()
+            .select_utxo(confirmed, bitcoin_client.network(), None, SwapTxKind::Claim)?
             .ok_or(Error::Protocol(
                 "Bitcoin lockup not yet confirmed for this script".to_string(),
             ))?;
@@ -2482,6 +2480,7 @@ mod tests {
 
     struct ConfirmingBitcoinClient {
         confirmed: bool,
+        other_output_first: bool,
     }
 
     #[macros::async_trait]
@@ -2501,10 +2500,20 @@ mod tests {
             &self,
             address: &Address,
         ) -> Result<Vec<(OutPoint, TxOut)>, Error> {
-            Ok(match self.confirmed {
-                true => vec![lockup_utxo(address)],
-                false => Vec::new(),
-            })
+            let mut utxos = Vec::new();
+            if self.other_output_first {
+                utxos.push((
+                    OutPoint::new(Txid::all_zeros(), 1),
+                    TxOut {
+                        value: Amount::from_sat(546),
+                        script_pubkey: address.script_pubkey(),
+                    },
+                ));
+            }
+            if self.confirmed {
+                utxos.push(lockup_utxo(address));
+            }
+            Ok(utxos)
         }
 
         async fn get_tx(&self, _txid: Txid) -> Result<Transaction, Error> {
@@ -2554,7 +2563,10 @@ mod tests {
         let err = BtcSwapTx::new_claim_confirmed(
             swap_tx.swap_script.clone(),
             claim_address.clone(),
-            &ConfirmingBitcoinClient { confirmed: false },
+            &ConfirmingBitcoinClient {
+                confirmed: false,
+                other_output_first: false,
+            },
         )
         .await
         .unwrap_err();
@@ -2566,11 +2578,37 @@ mod tests {
         let claim = BtcSwapTx::new_claim_confirmed(
             swap_tx.swap_script,
             claim_address,
-            &ConfirmingBitcoinClient { confirmed: true },
+            &ConfirmingBitcoinClient {
+                confirmed: true,
+                other_output_first: false,
+            },
         )
         .await
         .unwrap();
         assert_eq!(claim.utxos.len(), 1);
+    }
+
+    #[macros::async_test_all]
+    async fn confirmed_claim_picks_the_output_with_the_swap_amount() {
+        let (swap_tx, ..) = swap_tx_fixture(SwapType::ReverseSubmarine, SwapTxKind::Claim);
+        let claim_address = swap_tx
+            .swap_script
+            .to_address(BitcoinChain::Bitcoin)
+            .unwrap()
+            .to_string();
+
+        let claim = BtcSwapTx::new_claim_confirmed(
+            swap_tx.swap_script,
+            claim_address,
+            &ConfirmingBitcoinClient {
+                confirmed: true,
+                other_output_first: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(claim.utxos.len(), 1);
+        assert_eq!(claim.utxos[0].1.value, Amount::from_sat(FUNDING_SAT));
     }
 
     fn lockup_tx_paying(script_pubkey: ScriptBuf) -> Transaction {

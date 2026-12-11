@@ -42,8 +42,9 @@ All notable changes to this project will be documented in this file.
   `to_amount`; it refuses an invoice above the quoted `from_amount`. This
   needs a maker that accepts `onchainAmount` on reverse creates.
 - Upstream boltz-rust `dcec049`: `BtcSwapTx::new_claim_confirmed` builds a
-  Bitcoin claim from a confirmed lockup only, and errors (for the caller to
-  retry) until the chain client sees it confirmed. Backed by the new
+  Bitcoin claim from a confirmed lockup only, taking the confirmed output
+  that carries the swap's exact amount, and errors (for the caller to
+  retry) until the chain client sees one. Backed by the new
   `BitcoinClient::get_confirmed_address_utxos`, which has a default body
   that returns an error.
 - `CreateReverseResponse::validate_magic_routing_hint` checks that the
