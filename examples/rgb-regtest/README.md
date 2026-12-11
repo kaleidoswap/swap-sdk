@@ -1,8 +1,8 @@
 # SDK + rgb-lib live swaps on regtest
 
-This native example exercises the SDK against maker `a865711` (kaleidoswap-maker-rs
-`dev`, the merge of maker PR #1074) and rgb-lib `bcbb04a` (kaleidoswap/rgb-lib #45: RGB 0.11.2-rc.3 on
-`ks/dev`, the fork merged onto upstream master `f4971e0`). Bitcoin Core, Esplora, RGB consignments, SQLite wallet state,
+This native example exercises the SDK against maker `33f63ab` (kaleidoswap-maker-rs
+PR #1198, moving the maker to rgb-lib 0.3.0-beta.8) and rgb-lib `4f6d77e` (kaleidoswap/rgb-lib #46:
+`ks/dev`, with RGB 0.11.2-rc.3, merged with upstream rgb-lib 0.3.0-beta.8). Bitcoin Core, Esplora, RGB consignments, SQLite wallet state,
 PostgreSQL, the maker daemon and both Lightning nodes are real. A local gRPC
 price feed supplies BTC/USDT quotes at 100000 plus 0.000001 per tick. This
 tiny change avoids the maker's intentional stale-quote cutoff for an unchanged
@@ -25,12 +25,12 @@ the bootstrap's inventory transfer to the maker wallet.
 
 Requirements: Docker Compose, OpenSSL, Rust 1.96, a native maker binary with
 `ldk-server`, and the pinned LDK server Docker image. From a **separate** maker
-checkout at `a865711e19b8431150168173129770b26d14ab15`:
+checkout at `33f63abc6746b75d7c109490889e78139a9d468e`:
 
 ```sh
 git clone https://github.com/kaleidoswap/kaleidoswap-maker-rs.git maker-rgb-regtest
 cd maker-rgb-regtest
-git checkout --detach a865711e19b8431150168173129770b26d14ab15
+git checkout --detach 33f63abc6746b75d7c109490889e78139a9d468e
 cargo +1.96.0 build --locked -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 docker build -f e2e/Dockerfile.ldk-server -t km-e2e/ldk-server:pinned .
 ```
@@ -38,7 +38,7 @@ docker build -f e2e/Dockerfile.ldk-server -t km-e2e/ldk-server:pinned .
 The explicit `+1.96.0` selects the tested native toolchain even when these
 commands run from the SDK root, whose toolchain is Rust 1.88.
 
-The LDK Dockerfile pins `be910dbf68856a6e99c8ef3301b9c6e6192f5840`, including
+The LDK Dockerfile pins `049eb1f373fe75c8097896a5c4158e99c1b89a8f`, including
 support for the final CLTV delta on hold invoices. Set the maker binary's
 **absolute** path, then from the SDK checkout:
 
@@ -235,7 +235,7 @@ the recorded report is evidence of that run, not an SDK unit-test fixture.
 The cooperative refund example attaches to an existing `serve` supervisor and
 wallets, and exercises the same authenticated submarine `/refund` endpoint.
 It requires the companion maker and the rgb-lib `validate_htlc_spend` addition,
-pinned by the wallet bridge at `bcbb04a9ca562ed4414de09e60132a343648f937`; the maker uses its own locked dependency.
+pinned by the wallet bridge at `4f6d77e59388bdffb7379e12f55faf01f0006da3`; the maker uses its own locked dependency.
 Build the native components from the coordinated branches:
 
 ```sh

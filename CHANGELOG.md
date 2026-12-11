@@ -13,8 +13,12 @@ All notable changes to this project will be documented in this file.
   configured chain client; on mainnet the timeout must also be within
   fourteen days. A submarine `start` now fails with `ChainUnreachable` when
   that tip cannot be read, as a reverse `start` already did.
-- `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `bcbb04a`
-  (RGB 0.11.2-rc.3) and rgb-consensus to `=0.11.2-rc.3`.
+- `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `4f6d77e`
+  (rgb-lib 0.3.0-beta.8 on the fork, RGB 0.11.2-rc.3) and rgb-consensus to
+  `=0.11.2-rc.3`, and passes the `ReceiveAmountPolicy` its receives now
+  take. The rgb-regtest workflow builds maker `33f63ab`
+  (kaleidoswap-maker-rs #1198): beta.8 migrates the wallet database, which
+  an older maker refuses to open.
 
 ### Added
 
