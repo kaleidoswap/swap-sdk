@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
 ### Changed
 
 - TypeScript: the `kaleidoswap/arkade` venue's optional peers are capped at
