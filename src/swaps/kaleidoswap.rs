@@ -1889,6 +1889,27 @@ impl SwapFlows for DefaultFlows {
 /// Liquid, roughly an hour each). An invoice whose lockup could not be
 /// claimed in time is never one to pay. Twice the margin unless overridden,
 /// and never below one and a half times the margin.
+/// The fourteen-day bound assumes ten-minute Bitcoin blocks; test networks
+/// (Mutinynet's thirty-second blocks) only get the timeout checked to lie
+/// ahead of the tip.
+fn submarine_refund_timeout(
+    network: Network,
+    chain: ChainKind,
+    response: &CreateSubmarineResponse,
+    tip: u32,
+) -> Result<(), Error> {
+    if network == Network::Mainnet {
+        return response.validate_timeout(chain, tip);
+    }
+    if response.timeout_block_height <= u64::from(tip) {
+        return Err(Error::Protocol(format!(
+            "Timeout already passed: {} at tip {tip}",
+            response.timeout_block_height
+        )));
+    }
+    Ok(())
+}
+
 fn reverse_timeout_headroom(chain: ChainKind, overrides: ReverseTimeoutHeadroom) -> u32 {
     use crate::swaps::ClaimPolicy;
     let (margin, given) = match chain {
@@ -3381,6 +3402,20 @@ impl KaleidoSwap {
                     ));
                 }
             }
+            // No address signature was sent, so the invoice has no reason to
+            // route a payer on-chain: one carrying a magic routing hint is
+            // refused before it is handed out.
+            if let Some(invoice) = r.invoice.as_deref() {
+                crate::swaps::magic_routing::ensure_no_magic_routing_hint(invoice).map_err(
+                    |e| {
+                        SwapError::for_swap(
+                            SwapErrorCode::LockupMismatch,
+                            format!("the maker's invoice is refused: {e:?}"),
+                            &r.id,
+                        )
+                    },
+                )?;
+            }
             (r.id.clone(), CreateResponse::BoltzReverse(r), None)
         } else {
             // The zero-conf limit kept on the record is the maker's, read from
@@ -3514,6 +3549,33 @@ impl KaleidoSwap {
                         r.timeout_block_height,
                         r.timeout_block_height.saturating_sub(tip),
                     ),
+                    &id,
+                )
+            })?;
+        }
+
+        // A submarine's lockup is ours to refund: its timeout must still lie
+        // ahead, and on mainnet within the fourteen days a refund may wait.
+        if let CreateResponse::BoltzSubmarine(r) = &record.state.response {
+            let chain = DefaultFlows::chain_kind(&record);
+            let tip = self
+                .env
+                .flows
+                .lockup_tip_height(&record)
+                .await
+                .map_err(|e| {
+                    SwapError::for_swap(
+                        SwapErrorCode::ChainUnreachable,
+                        format!(
+                            "could not read the {chain:?} tip to check the refund timeout: {e:?}"
+                        ),
+                        &id,
+                    )
+                })?;
+            submarine_refund_timeout(self.env.network, chain, r, tip).map_err(|e| {
+                SwapError::for_swap(
+                    SwapErrorCode::LockupMismatch,
+                    format!("the maker's refund timeout is unusable: {e:?}"),
                     &id,
                 )
             })?;
@@ -3923,7 +3985,7 @@ mod tests {
         reject_lockup: bool,
         /// The lockup chain's tip. The fake lockups time out at block 200.
         tip: u32,
-        chain_down: bool,
+        chain_down: std::sync::atomic::AtomicBool,
         /// The refund reads as confirmed from this check on (1-based);
         /// `None` never.
         refund_confirms_on: Option<u32>,
@@ -4134,7 +4196,7 @@ mod tests {
             Ok(())
         }
         async fn tx_seen(&self, _record: &SwapRecord, tx: &SignedTx) -> Result<bool, Error> {
-            if self.chain_down {
+            if self.chain_down.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(Error::Generic("connection refused".into()));
             }
             Ok(self.on_chain.lock().unwrap().contains(&tx.txid))
@@ -4143,19 +4205,19 @@ mod tests {
             &self,
             _record: &SwapRecord,
         ) -> Result<Option<LockupSpender>, Error> {
-            if self.chain_down {
+            if self.chain_down.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(Error::Generic("connection refused".into()));
             }
             Ok(self.spender.lock().unwrap().clone())
         }
         async fn lockup_tip_height(&self, _record: &SwapRecord) -> Result<u32, Error> {
-            if self.chain_down {
+            if self.chain_down.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(Error::Generic("connection refused".into()));
             }
             Ok(self.tip)
         }
         async fn tx_confirmed(&self, record: &SwapRecord, txid: &str) -> Result<bool, Error> {
-            if self.chain_down {
+            if self.chain_down.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(Error::Generic("connection refused".into()));
             }
             if record.protocol == Protocol::BoltzReverse {
@@ -4167,7 +4229,7 @@ mod tests {
             Ok(self.refund_confirms_on.is_some_and(|n| *checks >= n))
         }
         async fn lockup_unspent(&self, _record: &SwapRecord) -> Result<bool, Error> {
-            if self.chain_down {
+            if self.chain_down.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(Error::Generic("connection refused".into()));
             }
             Ok(self.lockup_funded)
@@ -4719,7 +4781,7 @@ mod tests {
             ),
             (
                 FakeFlows {
-                    chain_down: true,
+                    chain_down: true.into(),
                     ..Default::default()
                 },
                 SwapErrorCode::ChainUnreachable,
@@ -5559,6 +5621,76 @@ mod tests {
     }
 
     #[macros::async_test_all]
+    async fn start_refuses_a_submarine_whose_refund_timeout_has_passed() {
+        // The fake lockups time out at block 200.
+        let h = harness_with(
+            Arc::new(MemoryStore::new()),
+            FakeFlows {
+                tip: 200,
+                ..Default::default()
+            },
+        );
+        let q = h
+            .kaleido
+            .quote(submarine_request(&fresh_invoice()))
+            .await
+            .unwrap()
+            .quote()
+            .unwrap();
+        let err = h
+            .kaleido
+            .start(
+                &q,
+                StartOptions {
+                    refund_address: Some("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, SwapErrorCode::LockupMismatch);
+        assert!(h.store.list().await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_mainnet_submarine_refund_waits_at_most_fourteen_days() {
+        let response = |timeout: u64| -> CreateSubmarineResponse {
+            serde_json::from_value(serde_json::json!({
+                "acceptZeroConf": false,
+                "address": "bc1qlockup",
+                "bip21": "bitcoin:bc1qlockup?amount=0.000502",
+                "claimPublicKey":
+                    "0276177bcce18ee504d87511991653ca9736a32f58066331e8bc93f1a3cf5dd1f2",
+                "expectedAmount": 50_200,
+                "id": "sub-1",
+                "swapTree": {
+                    "claimLeaf": {"output": "00", "version": 196},
+                    "refundLeaf": {"output": "01", "version": 196},
+                },
+                "timeoutBlockHeight": timeout,
+            }))
+            .unwrap()
+        };
+        let mainnet = ChainKind::Bitcoin(BitcoinChain::Bitcoin);
+        let signet = ChainKind::Bitcoin(BitcoinChain::BitcoinSignet);
+        let tip = 1_000;
+        assert!(submarine_refund_timeout(Network::Mainnet, mainnet, &response(1_288), tip).is_ok());
+        assert!(
+            submarine_refund_timeout(Network::Mainnet, mainnet, &response(1_000 + 2_017), tip)
+                .is_err()
+        );
+        assert!(
+            submarine_refund_timeout(Network::Mainnet, mainnet, &response(1_000), tip).is_err()
+        );
+        // Mutinynet's short blocks: only a timeout behind the tip is refused.
+        assert!(
+            submarine_refund_timeout(Network::Signet, signet, &response(1_000 + 2_880), tip)
+                .is_ok()
+        );
+        assert!(submarine_refund_timeout(Network::Signet, signet, &response(1_000), tip).is_err());
+    }
+
+    #[macros::async_test_all]
     async fn watch_waits_out_an_unreachable_maker_and_an_immature_refund() {
         let h = harness_with(
             Arc::new(MemoryStore::new()),
@@ -5642,14 +5774,12 @@ mod tests {
         assert_eq!(h.flows.refund.lock().unwrap().len(), 1);
 
         // A chain it cannot read decides nothing: the swap is not failed.
-        let blind = harness_with(
-            Arc::new(MemoryStore::new()),
-            FakeFlows {
-                chain_down: true,
-                ..Default::default()
-            },
-        );
+        let blind = harness();
         let swap = started_submarine(&blind).await;
+        blind
+            .flows
+            .chain_down
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         blind.maker.script(&["swap.expired"]);
         let err = swap.tick().await.unwrap_err();
         assert_eq!(err.code, SwapErrorCode::ChainUnreachable);
@@ -6346,7 +6476,7 @@ mod tests {
             store.clone(),
             FakeFlows {
                 broadcast_failures: Mutex::new(1),
-                chain_down: true,
+                chain_down: true.into(),
                 ..Default::default()
             },
         );

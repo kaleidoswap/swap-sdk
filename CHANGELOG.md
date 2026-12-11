@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- High level: `start` refuses a reverse swap whose invoice carries a magic
+  routing hint (it sends no address signature, so none is expected; new
+  `magic_routing::ensure_no_magic_routing_hint`), and a submarine swap whose
+  refund timeout is not ahead of the lockup chain's tip, read from the
+  configured chain client; on mainnet the timeout must also be within
+  fourteen days. A submarine `start` now fails with `ChainUnreachable` when
+  that tip cannot be read, as a reverse `start` already did.
 - `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `bcbb04a`
   (RGB 0.11.2-rc.3) and rgb-consensus to `=0.11.2-rc.3`.
 

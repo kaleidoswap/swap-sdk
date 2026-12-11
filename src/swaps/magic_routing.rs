@@ -32,6 +32,18 @@ fn find_magic_routing_hint_in(invoice: &Bolt11Invoice) -> Option<RouteHintHop> {
         .cloned()
 }
 
+/// Ensures the invoice carries no magic routing hint, for a reverse swap
+/// requested without an address signature: there is no address of ours for
+/// a hint to route a payer to.
+pub fn ensure_no_magic_routing_hint(invoice: &str) -> Result<(), Error> {
+    match find_magic_routing_hint(invoice)? {
+        Some(_) => Err(Error::Protocol(
+            "Invoice carries a magic routing hint that was not requested".to_string(),
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Ensures the invoice carries the magic routing hint with `claim_pubkey`, the
 /// key the receiver signed its address with.
 pub fn validate_magic_routing_hint(invoice: &str, claim_pubkey: &PublicKey) -> Result<(), Error> {
@@ -325,9 +337,9 @@ mod tests {
     use crate::network::{BitcoinChain, Chain, LiquidChain};
     use crate::swaps::boltz::MrhResponse;
     use crate::swaps::magic_routing::{
-        find_magic_routing_hint, parse_bip21, sign_address, validate_magic_routing_hint,
-        validate_mrh_destination, verify_mrh_response, verify_mrh_signature, MrhDestination,
-        MAGIC_ROUTING_HINT_CONSTANT,
+        ensure_no_magic_routing_hint, find_magic_routing_hint, parse_bip21, sign_address,
+        validate_magic_routing_hint, validate_mrh_destination, verify_mrh_response,
+        verify_mrh_signature, MrhDestination, MAGIC_ROUTING_HINT_CONSTANT,
     };
     use bitcoin::PublicKey;
     use lightning_invoice::{
@@ -361,6 +373,14 @@ mod tests {
             .build_signed(|hash| secp.sign_ecdsa_recoverable(hash, &node_keys.secret_key()))
             .unwrap()
             .to_string()
+    }
+
+    #[macros::test_all]
+    fn an_unrequested_magic_routing_hint_is_refused() {
+        let secp = Secp256k1::new();
+        let any = Keypair::new(&secp, &mut bitcoin::secp256k1::rand::thread_rng());
+        assert!(ensure_no_magic_routing_hint(&invoice_with_hint(None)).is_ok());
+        assert!(ensure_no_magic_routing_hint(&invoice_with_hint(Some(any.public_key()))).is_err());
     }
 
     #[macros::test_all]
