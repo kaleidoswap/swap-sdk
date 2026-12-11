@@ -49,6 +49,7 @@ fn main() {
         SwapTree,
         RgbLock,
         RgbLockConsignment,
+        ClaimFeeOutput,
         InternalHopRef,
         SubSwapStates,
         RevSwapStates,

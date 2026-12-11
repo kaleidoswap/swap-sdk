@@ -61,6 +61,16 @@ txid: string,
  */
 vout: number, };
 
+export type ClaimFeeOutput = {
+/**
+ * The policy asset (L-BTC); must equal the response's `fee_asset_id`.
+ */
+assetId: string,
+/**
+ * Sats at the lockup address, beside the asset output.
+ */
+amount: bigint, };
+
 export type InternalHopRef = { payeeId: string, };
 
 export type SubSwapStates = "swap.created" | "transaction.mempool" | "transaction.confirmed" | "invoice.set" | "invoice.paid" | "invoice.pending" | "invoice.failedToPay" | "transaction.claimed" | "transaction.claim.pending" | "transaction.lockupFailed" | "swap.expired";
@@ -117,7 +127,16 @@ preimageHash?: string | null, description?: string | null, descriptionHash?: str
  * reverse swap is created at whatever the rate happens to be now — the
  * one route of the three where the rate lock silently did nothing.
  */
-pairHash?: string | null, };
+pairHash?: string | null,
+/**
+ * Liquid lockups of a non-L-BTC asset (L-USDT) only: ask the maker's
+ * lockup to also pay L-BTC to the same HTLC, so the claim can pay its
+ * fee from it and the claiming wallet needs no L-BTC. The response's
+ * `claim_fee_output` says whether it does; claim such a lockup with
+ * [`crate::LiquidFeeOutputClaim`]. Makers that support it list
+ * `liquid_claim_fee_output_v1` in their version capabilities.
+ */
+claimFeeOutput?: boolean | null, };
 
 export type CreateReverseResponse = { id: string, invoice?: string, swapTree: SwapTree, lockupAddress: string, refundPublicKey: string, timeoutBlockHeight: number, onchainAmount: bigint, blindingKey?: string, assetId?: string, feeAssetId?: string,
 /**
@@ -131,11 +150,26 @@ swapAuth?: string,
  * The RGB allocation the maker locks, on a KaleidoSwap `USDT-RGB` route.
  * Validate it with [`CreateReverseResponse::validate_rgb`].
  */
-rgb?: RgbLock, };
+rgb?: RgbLock,
+/**
+ * The lockup's L-BTC claim-fee output, when the request asked for one
+ * and the maker added it. Claim with [`crate::LiquidFeeOutputClaim`].
+ */
+claimFeeOutput?: ClaimFeeOutput, };
 
-export type CreateChainRequest = { from: string, to: string, preimageHash: string, claimPublicKey?: string | null, refundPublicKey?: string | null, userLockAmount?: (bigint | number) | null, serverLockAmount?: (bigint | number) | null, pairHash?: string | null, referralId?: string | null, webhook?: Webhook<ChainSwapStates> | null, };
+export type CreateChainRequest = { from: string, to: string, preimageHash: string, claimPublicKey?: string | null, refundPublicKey?: string | null, userLockAmount?: (bigint | number) | null, serverLockAmount?: (bigint | number) | null, pairHash?: string | null, referralId?: string | null, webhook?: Webhook<ChainSwapStates> | null,
+/**
+ * As [`CreateReverseRequest::claim_fee_output`], for the maker's Liquid
+ * lockup (`claim_details`) of a non-L-BTC asset.
+ */
+claimFeeOutput?: boolean | null, };
 
-export type ChainSwapDetails = { swapTree: SwapTree, lockupAddress: string, serverPublicKey: string, timeoutBlockHeight: number, amount: bigint, blindingKey?: string, refundAddress?: string, claimAddress?: string, bip21?: string, assetId?: string, feeAssetId?: string, };
+export type ChainSwapDetails = { swapTree: SwapTree, lockupAddress: string, serverPublicKey: string, timeoutBlockHeight: number, amount: bigint, blindingKey?: string, refundAddress?: string, claimAddress?: string, bip21?: string, assetId?: string, feeAssetId?: string,
+/**
+ * On `claim_details`: the maker lockup's L-BTC claim-fee output, as
+ * [`CreateReverseResponse::claim_fee_output`].
+ */
+claimFeeOutput?: ClaimFeeOutput, };
 
 export type CreateChainResponse = { id: string, claimDetails: ChainSwapDetails, lockupDetails: ChainSwapDetails,
 /**

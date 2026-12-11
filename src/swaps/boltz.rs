@@ -3648,6 +3648,43 @@ pub struct CreateReverseRequest {
     /// one route of the three where the rate lock silently did nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pair_hash: Option<String>,
+    /// Liquid lockups of a non-L-BTC asset (L-USDT) only: ask the maker's
+    /// lockup to also pay L-BTC to the same HTLC, so the claim can pay its
+    /// fee from it and the claiming wallet needs no L-BTC. The response's
+    /// `claim_fee_output` says whether it does; claim such a lockup with
+    /// [`crate::LiquidFeeOutputClaim`]. Makers that support it list
+    /// `liquid_claim_fee_output_v1` in their version capabilities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_fee_output: Option<bool>,
+}
+
+/// The L-BTC claim-fee output a maker's Liquid lockup carries beside a
+/// non-L-BTC asset, when the create request asked for one
+/// ([`CreateReverseRequest::claim_fee_output`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct ClaimFeeOutput {
+    /// The policy asset (L-BTC); must equal the response's `fee_asset_id`.
+    pub asset_id: String,
+    /// Sats at the lockup address, beside the asset output.
+    pub amount: u64,
+}
+
+impl ClaimFeeOutput {
+    /// `amount`, once `asset_id` is checked against the response's
+    /// `fee_asset_id`.
+    pub fn validated_amount(&self, fee_asset_id: Option<&str>) -> Result<u64, Error> {
+        if fee_asset_id != Some(self.asset_id.as_str()) {
+            return Err(Error::Protocol(
+                "claimFeeOutput is not in the response's fee asset".to_string(),
+            ));
+        }
+        if self.amount == 0 {
+            return Err(Error::Protocol("claimFeeOutput amount is zero".to_string()));
+        }
+        Ok(self.amount)
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -3679,6 +3716,10 @@ pub struct CreateReverseResponse {
     /// Validate it with [`CreateReverseResponse::validate_rgb`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rgb: Option<RgbLock>,
+    /// The lockup's L-BTC claim-fee output, when the request asked for one
+    /// and the maker added it. Claim with [`crate::LiquidFeeOutputClaim`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_fee_output: Option<ClaimFeeOutput>,
 }
 /// Hand-written only to redact `swap_auth` and `blinding_key`; every other
 /// field prints as the derive would. The exhaustive `let Self { .. }` is
@@ -3699,6 +3740,7 @@ impl std::fmt::Debug for CreateReverseResponse {
             fee_asset_id,
             swap_auth,
             rgb,
+            claim_fee_output,
         } = self;
         f.debug_struct("CreateReverseResponse")
             .field("id", id)
@@ -3713,6 +3755,7 @@ impl std::fmt::Debug for CreateReverseResponse {
             .field("fee_asset_id", fee_asset_id)
             .field("swap_auth", &RedactedSecret(swap_auth))
             .field("rgb", rgb)
+            .field("claim_fee_output", claim_fee_output)
             .finish()
     }
 }
@@ -4051,6 +4094,10 @@ pub struct ChainSwapDetails {
     pub asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fee_asset_id: Option<String>,
+    /// On `claim_details`: the maker lockup's L-BTC claim-fee output, as
+    /// [`CreateReverseResponse::claim_fee_output`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_fee_output: Option<ClaimFeeOutput>,
 }
 /// Hand-written only to redact `blinding_key`; every other field prints as
 /// the derive would. The exhaustive `let Self { .. }` is load-bearing — a
@@ -4071,6 +4118,7 @@ impl std::fmt::Debug for ChainSwapDetails {
             bip21,
             asset_id,
             fee_asset_id,
+            claim_fee_output,
         } = self;
         f.debug_struct("ChainSwapDetails")
             .field("swap_tree", swap_tree)
@@ -4084,6 +4132,7 @@ impl std::fmt::Debug for ChainSwapDetails {
             .field("bip21", bip21)
             .field("asset_id", asset_id)
             .field("fee_asset_id", fee_asset_id)
+            .field("claim_fee_output", claim_fee_output)
             .finish()
     }
 }
@@ -4113,6 +4162,10 @@ pub struct CreateChainRequest {
     pub referral_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub webhook: Option<Webhook<ChainSwapStates>>,
+    /// As [`CreateReverseRequest::claim_fee_output`], for the maker's Liquid
+    /// lockup (`claim_details`) of a non-L-BTC asset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_fee_output: Option<bool>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -5317,6 +5370,7 @@ mod tests {
             address_signature: None,
             referral_id: None,
             webhook: None,
+            claim_fee_output: None,
         })
         .unwrap();
         assert_eq!(
@@ -5352,6 +5406,7 @@ mod tests {
             address_signature: None,
             referral_id: None,
             webhook: None,
+            claim_fee_output: None,
         })
         .unwrap();
         assert!(without.get("pairHash").is_none());
@@ -5456,6 +5511,7 @@ mod tests {
             referral_id: None,
             webhook: None,
             pair_hash: None,
+            claim_fee_output: None,
         }
     }
 
@@ -5474,6 +5530,7 @@ mod tests {
             pair_hash: None,
             referral_id: None,
             webhook: None,
+            claim_fee_output: None,
         }
     }
 
@@ -7835,6 +7892,7 @@ mod tests {
             pair_hash: None,
             referral_id: None,
             webhook: None,
+            claim_fee_output: None,
         };
         let created = client.post_chain_req(req).await;
         match &created {

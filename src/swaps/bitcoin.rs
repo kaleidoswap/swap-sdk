@@ -2121,6 +2121,7 @@ mod tests {
             bip21: None,
             asset_id: None,
             fee_asset_id: None,
+            claim_fee_output: None,
         }
     }
 
