@@ -5492,6 +5492,32 @@ mod tests {
         .unwrap()
     }
 
+    #[macros::test_all]
+    fn claim_fee_output_is_sent_only_when_asked_and_checked_against_the_fee_asset() {
+        let mut request = reverse_create_request(Some(10_000));
+        assert!(serde_json::to_value(&request)
+            .unwrap()
+            .get("claimFeeOutput")
+            .is_none());
+        request.claim_fee_output = Some(true);
+        assert_eq!(
+            serde_json::to_value(&request).unwrap()["claimFeeOutput"],
+            serde_json::json!(true)
+        );
+
+        let output: ClaimFeeOutput =
+            serde_json::from_value(serde_json::json!({ "assetId": "aa", "amount": 250 }))
+                .unwrap();
+        assert_eq!(output.validated_amount(Some("aa")).unwrap(), 250);
+        assert!(output.validated_amount(Some("bb")).is_err());
+        assert!(output.validated_amount(None).is_err());
+        let zero = ClaimFeeOutput {
+            amount: 0,
+            ..output
+        };
+        assert!(zero.validated_amount(Some("aa")).is_err());
+    }
+
     fn reverse_create_request(invoice_amount: Option<u64>) -> CreateReverseRequest {
         CreateReverseRequest {
             from: "BTC".to_string(),
