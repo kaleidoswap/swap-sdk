@@ -15,6 +15,11 @@ All notable changes to this project will be documented in this file.
   when classifying its deposit spend and refuses to cancel it, and rebuilds a
   lockup's VHTLC v2 script from the record when the manager hands it another
   script shape.
+- TypeScript: the `kaleidoswap/arkade` venue rebuilds a tracked swap with the
+  claim, refund and lockup-spend txids under the names the swap manager
+  reads (`claimTxid`, `refundTxid`, `lockupSpendTxids`). They were set under
+  older names and dropped, so after a restart the venue lost a recorded claim
+  or refund txid.
 - High level: `start` refuses a reverse swap whose invoice carries a magic
   routing hint (it sends no address signature, so none is expected; new
   `magic_routing::ensure_no_magic_routing_hint`), and a submarine swap whose

@@ -1156,25 +1156,29 @@ export class ArkadeIntentsVenue {
       refundLocktime: this.refundLocktimeOf(record),
       createdAt: record.createdAt,
       updatedAt: record.createdAt,
-      ...(record.managerRefundArkTxid
-        ? { refundArkTxid: record.managerRefundArkTxid }
-        : {}),
-      ...(record.managerLockupSpendArkTxids?.length
-        ? { lockupSpendArkTxids: [...record.managerLockupSpendArkTxids] }
-        : {}),
       ...(record.failureReason ? { failure: record.failureReason } : {}),
     };
-    if (record.route === "arkade:BTC->lightning:BTC") {
-      return { ...common, kind: "lightning_send" };
+    const evidence: Pick<LightningSendSwap, "refundTxid" | "lockupSpendTxids"> =
+      {};
+    if (record.managerRefundArkTxid) {
+      evidence.refundTxid = record.managerRefundArkTxid;
     }
-    return {
+    if (record.managerLockupSpendArkTxids?.length) {
+      evidence.lockupSpendTxids = [...record.managerLockupSpendArkTxids];
+    }
+    if (record.route === "arkade:BTC->lightning:BTC") {
+      return { ...common, ...evidence, kind: "lightning_send" };
+    }
+    const receive: LightningReceiveSwap = {
       ...common,
+      ...evidence,
       kind: "lightning_receive",
       expectedAmount: this.expectedAmountOf(record),
-      ...(record.managerClaimArkTxid
-        ? { claimArkTxid: record.managerClaimArkTxid }
-        : {}),
     };
+    if (record.managerClaimArkTxid) {
+      receive.claimTxid = record.managerClaimArkTxid;
+    }
+    return receive;
   }
 
   /**
