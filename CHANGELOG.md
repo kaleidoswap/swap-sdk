@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- TypeScript: the `kaleidoswap/arkade` venue's optional peers are capped at
+  `@arkade-os/sdk <0.5.22` and `@arkade-os/swap <0.1.24`. Those releases
+  remove `requestLightningSend` and `requestLightningReceive`, which the venue
+  calls; sdk 0.5.21 and swap 0.1.23 are the last that provide them, and the
+  dev pins move to those versions. Against those versions the venue treats an
+  asset swap record without `offerHex` (a directed offer) as `indeterminate`
+  when classifying its deposit spend and refuses to cancel it, and rebuilds a
+  lockup's VHTLC v2 script from the record when the manager hands it another
+  script shape.
 - High level: `start` refuses a reverse swap whose invoice carries a magic
   routing hint (it sends no address signature, so none is expected; new
   `magic_routing::ensure_no_magic_routing_hint`), and a submarine swap whose
