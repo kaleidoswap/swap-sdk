@@ -7953,6 +7953,7 @@ mod tests {
 
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     #[macros::async_test]
+    #[ignore = "reads a fixed Boltz mainnet swap id, which Boltz no longer keeps; run with --ignored and a current id"]
     async fn test_get_chain_txs() {
         let client = live_client(BOLTZ_MAINNET_URL_V2);
         let id = "G6c6GJJY8eXz";
@@ -7962,6 +7963,7 @@ mod tests {
 
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     #[macros::async_test]
+    #[ignore = "reads a fixed Boltz mainnet swap id, which Boltz no longer keeps; run with --ignored and a current id"]
     async fn test_get_swap() {
         let client = live_client(BOLTZ_MAINNET_URL_V2);
         let id = "G6c6GJJY8eXz";
