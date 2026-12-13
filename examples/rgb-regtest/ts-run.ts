@@ -8,6 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { init, SwapClient, SwapMasterKey, SwapScript, type RgbPsbtParams, type ColoredRgbPsbt } from '../../typescript-sdk/dist/index.node.js';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
+// The report names the commits this run used; checked before anything starts.
+function revision(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must name the commit this run uses`);
+  return value;
+}
+const makerRevision = revision('RGB_MAKER_REVISION');
+const sdkRevision = revision('RGB_SDK_REVISION');
 const maker = 'http://127.0.0.1:29420/v2';
 const esplora = 'http://127.0.0.1:23002';
 // Ephemeral, read-only admin credentials for the loopback balance audit.
@@ -114,15 +122,15 @@ async function makerSettledBalance(assetId: string, expected: number) {
 await init();
 const client = new SwapClient(maker, 30n);
 const report: Record<string, any> = {
-  makerRevision: process.env.RGB_MAKER_REVISION,
-  sdkRevision: process.env.RGB_SDK_REVISION,
-  rgbLibRevision: '3eb09aef5e4cd7197d93cd98b04ba0776b5fc135',
+  makerRevision, sdkRevision,
   network: 'regtest', bindings: 'TypeScript facade + WebAssembly',
 };
 try {
   const info = await call('info');
   const identity = JSON.parse(await readFile(`${directory}run/identity.json`, 'utf8'));
   const keys = SwapMasterKey.fromWalletMnemonic(identity.takerMnemonic, 'regtest');
+  // The bridge reports the rgb-lib commit it was compiled with.
+  report.rgbLibRevision = info.rgbLibRevision;
   report.assetId = info.assetId; report.issued = info.issued;
   async function submarine(index: bigint, invoice: string, tag: string) {
     const key = keys.deriveSwapKey(index);

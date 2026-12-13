@@ -185,6 +185,8 @@ async fn submarine(
     Ok((response, key, op, prevout.clone()))
 }
 async fn run() -> Result<()> {
+    let maker_revision = std::env::var("RGB_MAKER_REVISION")
+        .context("RGB_MAKER_REVISION must name the maker commit RGB_MAKER_BIN was built from")?;
     ensure!(
         root().join("bootstrap-complete.json").exists(),
         "run bootstrap first"
@@ -435,7 +437,7 @@ async fn run() -> Result<()> {
         maker_remaining + remaining + lock.amount == ISSUED,
         "asset conservation"
     );
-    let report = json!({"makerRevision":"a865711e19b8431150168173129770b26d14ab15","rgbLibRevision":"3eb09aef5e4cd7197d93cd98b04ba0776b5fc135","network":"regtest","priceFeed":"deterministic BTC/USDT 100000 + 0.000001 per tick","assetId":asset,"issued":ISSUED,
+    let report = json!({"makerRevision":maker_revision,"rgbLibRevision":env!("RGB_LIB_REVISION"),"network":"regtest","priceFeed":"deterministic BTC/USDT 100000 + 0.000001 per tick","assetId":asset,"issued":ISSUED,
         "submarine":{"id":happy.id,"lockTxid":happy_op.txid.to_string(),"amount":happy.expected_amount,"status":"transaction.claimed","lightningPaymentSucceeded":true},
         "refund":{"id":refund.id,"lockTxid":rop.txid.to_string(),"refundTxid":tx.compute_txid().to_string(),"amount":refund.expected_amount,"earlyRejectReason":"non-final","feeInputs":tx.input.len()-1,"rgbBalanceRestored":true},
         "reverse":{"id":reverse.id,"lockTxid":cop.txid.to_string(),"claimTxid":claim.compute_txid().to_string(),"amount":lock.amount,"htlcSat":lock.htlc_sat,"feeSat":lock.htlc_sat-claim.output[1].value.to_sat(),"payoutSat":claim.output[1].value.to_sat(),"walletBtcBefore":0,"inputCount":claim.input.len(),"status":"invoice.settled","lightningPaymentSucceeded":true},
