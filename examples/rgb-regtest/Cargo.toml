@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 kaleidoswap = { path = "../.." }
-rgb-lib = { git = "https://github.com/kaleidoswap/rgb-lib", rev = "bcbb04a9ca562ed4414de09e60132a343648f937", default-features = false, features = ["esplora"] }
+rgb-lib = { git = "https://github.com/kaleidoswap/rgb-lib", rev = "4f6d77e59388bdffb7379e12f55faf01f0006da3", default-features = false, features = ["esplora"] }
 ldk-server-client = { git = "https://github.com/kaleidoswap/kaleidoswap-maker-rs", rev = "823d56774baa8c8c45c13ba0802b7c0e5bb3ee6d" }
 maker-connector-grpc = { git = "https://github.com/kaleidoswap/kaleidoswap-maker-rs", rev = "823d56774baa8c8c45c13ba0802b7c0e5bb3ee6d" }
 # rgb-lib's pre-release invoice dependency otherwise selects incompatible stable consensus.

@@ -11,7 +11,7 @@ on:
       maker_ref:
         description: kaleidoswap-maker-rs revision to build the maker and LDK image from
         required: true
-        default: a865711e19b8431150168173129770b26d14ab15
+        default: 33f63abc6746b75d7c109490889e78139a9d468e
 
 permissions:
   contents: read
