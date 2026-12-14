@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
+  maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
+  which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its
+  LDK server pin is `5cb6918`.
+- The rgb-regtest example's `Cargo.lock` records the SDK at 0.19.0, so the
+  workflow's `--locked` build accepts it again after the 0.19.0 release.
+
 ## [0.19.0] - 2026-12-11
 
 ### Changed
