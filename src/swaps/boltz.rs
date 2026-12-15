@@ -2893,8 +2893,10 @@ impl CreateSubmarineResponse {
     /// address), the `rgb` lock must name `expected_contract_id` and exactly
     /// `expectedAmount` of it, and its script and recipient id must be this
     /// swap's HTLC. The contract id has to come from the caller: the pair card
-    /// does not carry one. Submarine BTC collateral defaults to a 1000-sat cap;
-    /// use `validate_rgb_with_max_htlc_sat` for a deliberate local override.
+    /// does not carry one. Submarine BTC collateral is capped at
+    /// [`DEFAULT_MAX_SUBMARINE_HTLC_SAT`](crate::swaps::rgb::DEFAULT_MAX_SUBMARINE_HTLC_SAT)
+    /// (25,000 sats); use `validate_rgb_with_max_htlc_sat` for a deliberate
+    /// local override.
     pub fn validate_rgb(
         &self,
         invoice: &str,

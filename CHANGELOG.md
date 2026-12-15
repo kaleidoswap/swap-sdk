@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- USDT-RGB submarine swaps: the default cap on `htlcSat`, the BTC collateral
+  the taker locks with the asset, rises from 1,000 to 25,000 sats
+  (`DEFAULT_MAX_SUBMARINE_HTLC_SAT`). A maker may size `htlcSat` per swap so
+  its claim pays its own fee: 2,916 sats at 5 sat/vB, about 474 more per
+  sat/vB. The new default accepts claim rates up to 51 sat/vB; makers that
+  send 1,000 work as before. The maker keeps these sats on a successful claim.
+  A cap passed explicitly (`validate_rgb_with_max_htlc_sat`,
+  `rgb_max_htlc_sat`, `rgbMaxHtlcSat`) still applies as given: raise one set
+  below what the maker sizes, or pass 1,000 to keep the old bound.
+- The rgb-regtest example accepts an `htlcSat` up to that default, and its
+  amount audit accepts a claim or refund that pays its fee from the HTLC.
 - The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
   maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
   which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its

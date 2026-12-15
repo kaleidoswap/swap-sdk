@@ -835,7 +835,7 @@ pub struct CreateSubmarineRequest {
     /// Expected RGB contract, pinned locally and never sent to the maker.
     #[uniffi(default = None)]
     pub rgb_contract_id: Option<String>,
-    /// Local BTC collateral cap; defaults to 1000 sats. Never sent to the maker.
+    /// Local BTC collateral cap; defaults to 25,000 sats. Never sent to the maker.
     #[uniffi(default = None)]
     pub rgb_max_htlc_sat: Option<u64>,
 }

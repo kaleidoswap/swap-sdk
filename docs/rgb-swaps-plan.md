@@ -71,7 +71,7 @@ No request changes: the taker sends the Boltz request with
   "amount": 1005,                // contract units; == expectedAmount / onchainAmount
   "recipientId": "bcrt:wvout:…", // rgb-lib witness recipient of scriptPubkey
   "blinding": "123…",            // decimal u64 chosen by the maker
-  "htlcSat": 1000,               // sats on the HTLC output
+  "htlcSat": 1000,               // sats on the HTLC output; may vary per swap
   "claimFeeRate": 5,             // reverse only: the claim fee rate htlcSat funds
   "scriptPubkey": "5120…",       // == address / lockupAddress script
   "minConfirmations": 1
@@ -109,9 +109,12 @@ The response is rejected unless all of these hold:
    0.11.1-rc.11 pin it.
 5. `rgb.amount == expectedAmount` (2a) or `onchainAmount` (2b), and is
    positive.
-6. `546 ≤ htlcSat ≤ 1000` on submarines by default. These BTC sats are paid
-   to the maker on success; `max_fee` only caps a later claim/refund fee. A
-   deliberate local override uses `validate_rgb_with_max_htlc_sat`, native
+6. `546 ≤ htlcSat ≤ 25000` on submarines by default. The maker may send a flat
+   1000, or size it per swap so its claim pays its own fee `F` (about 237 vB):
+   `546 + F + max(F, 546)`, so 2916 at 5 sat/vB and 24246 at 50. The default
+   covers rates up to 51 sat/vB. These BTC sats are paid to the maker on
+   success; `max_fee` only caps a later claim/refund fee. A deliberate local
+   override uses `validate_rgb_with_max_htlc_sat`, native
    `rgb_max_htlc_sat`, or the wasm submarine create method's fourth argument.
    Never derive the cap from the response. On a reverse swap, `claimFeeRate` is present and
    `htlcSat` funds a self-funded claim at that rate with ≥ 546 sat left over.
@@ -348,9 +351,10 @@ returns the extracted transaction.
 
 ## Open questions
 
-- **2a refund funding.** With the default `htlcSat = 1000`, a self-funded
-  refund only clears 546 sat at ≤ 2 sat/vB. Either the taker locks extra sats
-  (which go to the maker on the happy path) or refunds with `CallerInputs`.
+- **2a refund funding.** With a flat `htlcSat = 1000`, a self-funded
+  refund only clears 546 sat at ≤ 2 sat/vB; an `htlcSat` sized per swap for the
+  maker's claim can fund one at higher rates too. Either the taker
+  locks extra sats (which go to the maker on the happy path) or refunds with `CallerInputs`.
   The SDK supports both; the maker PR does not specify which to use.
 - **rgb-lib rev.** The maker pins `kaleidoswap/rgb-lib` `96f039d` (not the
   `5c1a614` the PR body names). Caller wallets need the HTLC operation APIs:

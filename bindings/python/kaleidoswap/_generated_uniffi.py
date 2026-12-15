@@ -6075,7 +6075,7 @@ class CreateSubmarineRequest:
 
     rgb_max_htlc_sat: "typing.Optional[int]"
     """
-    Local BTC collateral cap; defaults to 1000 sats. Never sent to the maker.
+    Local BTC collateral cap; defaults to 25,000 sats. Never sent to the maker.
     """
 
     def __init__(

@@ -136,6 +136,31 @@ test("RGB create pins, colored claims and caller-funded refunds cross the wasm b
             "invalid cap must fail before POST",
           );
         }
+        // Accepted by default: a flat 1,000 sats (above), one sized to fund
+        // the maker's claim at 5 sat/vB, and the default cap itself.
+        for (const accepted of [2916, 25000]) {
+          reply.rgb.htlcSat = accepted;
+          assert.equal(
+            (await create(vectors.contractId)).rgb.htlcSat,
+            BigInt(accepted),
+          );
+        }
+        reply.rgb.htlcSat = 25001;
+        await assert.rejects(
+          () => create(vectors.contractId),
+          hasCode("Protocol", /collateral cap/),
+        );
+        reply.rgb.htlcSat = 2916;
+        await assert.rejects(
+          () =>
+            client.createSubmarineSwap(
+              "regtest",
+              request,
+              vectors.contractId,
+              1000n,
+            ),
+          hasCode("Protocol", /collateral cap/),
+        );
         reply.rgb.htlcSat = 5000000;
         await assert.rejects(
           () => create(vectors.contractId),

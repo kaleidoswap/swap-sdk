@@ -139,7 +139,8 @@ try {
       from: 'USDT-RGB', to: 'BTC', invoice, refundPublicKey: key.publicKey,
       pairHash: pair.hash,
     }, info.assetId);
-    assert(response.rgb.htlcSat <= 1000n);
+    // The SDK's default collateral cap, which the create already enforced.
+    assert(response.rgb.htlcSat <= 25_000n);
     await persist(tag, { key, response });
     const lock = await call('lock', { lock: response.rgb });
     await persist(`${tag}-lock`, lock);
@@ -172,7 +173,9 @@ try {
     swapId: refund.response.id, makerBaseUrl: maker, network: 'regtest', bitcoinEsploraUrl: esplora,
     lockupTxHex: refund.lock.hex,
   };
-  await assert.rejects(script.prepareRgbRefund({ ...params, funding: { kind: 'htlcValue', feeRateSatVb: 5n } }), /rgb_fee_input_required|fee input|fee-input/i);
+  // A rate no HTLC can pay: the maker may size htlcSat to cover a spend at the live rate.
+  const unaffordable = refund.response.rgb!.htlcSat;
+  await assert.rejects(script.prepareRgbRefund({ ...params, funding: { kind: 'htlcValue', feeRateSatVb: unaffordable }, maxFee: unaffordable * 1000n }), /rgb_fee_input_required|fee input|fee-input/i);
   let spend = await script.prepareRgbRefund(params);
   const funded = spend.fund(await call('fund', { template: spend.template() }));
   spend.free(); spend = funded;

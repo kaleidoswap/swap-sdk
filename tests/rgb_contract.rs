@@ -9,7 +9,8 @@ use kaleidoswap::swaps::boltz::{
     GetSubmarinePairsResponse, SwapTxKind,
 };
 use kaleidoswap::swaps::rgb::{
-    rgb_recipient_id, rgb_recipient_script, PreparedRgbSpend, RgbChainNet, RgbLock, RgbSpendFunding,
+    rgb_recipient_id, rgb_recipient_script, PreparedRgbSpend, RgbChainNet, RgbLock,
+    RgbSpendFunding, DEFAULT_MAX_SUBMARINE_HTLC_SAT,
 };
 use kaleidoswap::util::secrets::Preimage;
 use kaleidoswap::BtcSwapScript;
@@ -448,7 +449,7 @@ fn submarine_collateral_is_capped_before_locking() {
     let f = wire();
     let request = &f["create"]["submarine"]["request"];
     let key = PublicKey::from_str(text(&request["refundPublicKey"])).unwrap();
-    for amount in [1_001, 5_000_000, u64::MAX] {
+    for amount in [DEFAULT_MAX_SUBMARINE_HTLC_SAT + 1, 5_000_000, u64::MAX] {
         let mut value = f["create"]["submarine"]["response"].clone();
         value["rgb"]["htlcSat"] = json!(amount);
         let response: CreateSubmarineResponse = serde_json::from_value(value.clone()).unwrap();
@@ -481,6 +482,65 @@ fn submarine_collateral_is_capped_before_locking() {
         f["create"]["submarine"]["response"].clone(),
     )
     .unwrap();
+}
+
+/// The sats a maker sizes a submarine lock with so that its claim, about 237
+/// vbytes with a change output, pays its own fee with 2x headroom.
+fn claim_funded_htlc_sat(sat_per_vb: u64) -> u64 {
+    let fee = 237 * sat_per_vb;
+    (546 + fee + fee.max(546)).max(1_000)
+}
+
+#[test]
+fn submarine_collateral_default_covers_a_claim_funded_htlc() {
+    let f = wire();
+    let request = &f["create"]["submarine"]["request"];
+    let key = PublicKey::from_str(text(&request["refundPublicKey"])).unwrap();
+    let response = |htlc_sat: u64| {
+        let mut value = f["create"]["submarine"]["response"].clone();
+        value["rgb"]["htlcSat"] = json!(htlc_sat);
+        value
+    };
+    assert_eq!(claim_funded_htlc_sat(5), 2_916);
+
+    // A flat 1,000 sats, the sized locks up to 51 sat/vB, and the cap itself.
+    for htlc_sat in [
+        1_000,
+        claim_funded_htlc_sat(1),
+        claim_funded_htlc_sat(5),
+        claim_funded_htlc_sat(20),
+        claim_funded_htlc_sat(51),
+        DEFAULT_MAX_SUBMARINE_HTLC_SAT,
+    ] {
+        validate(&f, "submarine", response(htlc_sat))
+            .unwrap_or_else(|e| panic!("{htlc_sat} sat: {e}"));
+    }
+    for htlc_sat in [
+        DEFAULT_MAX_SUBMARINE_HTLC_SAT + 1,
+        claim_funded_htlc_sat(52),
+        claim_funded_htlc_sat(100),
+    ] {
+        let err = validate(&f, "submarine", response(htlc_sat)).unwrap_err();
+        assert!(err.message().contains("collateral cap"), "{err}");
+    }
+
+    // An explicit cap applies as given, below the default and above it.
+    for (htlc_sat, cap, accepted) in [
+        (1_000, 1_000, true),
+        (2_916, 1_000, false),
+        (47_946, 50_000, true),
+        (50_001, 50_000, false),
+    ] {
+        let parsed: CreateSubmarineResponse = serde_json::from_value(response(htlc_sat)).unwrap();
+        let result = parsed.validate_rgb_with_max_htlc_sat(
+            text(&request["invoice"]),
+            &key,
+            CHAIN,
+            text(&f["contractId"]),
+            cap,
+        );
+        assert_eq!(result.is_ok(), accepted, "{htlc_sat} sat against {cap}");
+    }
 }
 
 #[test]

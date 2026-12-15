@@ -69,8 +69,8 @@ publishes just the two RGB pairs in the isolated database, then performs:
 1. **Submarine success:** validate the pinned contract and HTLC before the
    RGB lock; observe a real invoice payment and maker claim.
 2. **Submarine refund:** cancel a real held Lightning payment; require a BTC
-   fee input for the 1000-sat HTLC; fund and freeze the SDK template, color
-   through rgb-lib, sign the refund with the SDK and the fee input with the
+   fee input at a fee rate the HTLC cannot pay; fund and freeze the SDK
+   template, color through rgb-lib, sign the refund with the SDK and the fee input with the
    wallet. Bitcoin Core must reject the refund before CLTV with `non-final`.
    Mine to maturity, broadcast, apply the RGB operation and settle its receive.
 3. **Reverse claim:** begin with a fresh RGB wallet with zero BTC; validate

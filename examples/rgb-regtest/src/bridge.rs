@@ -2,7 +2,9 @@
 use crate::{identity, pricefeed, support::*, wallet};
 use anyhow::{bail, ensure, Context, Result};
 use bitcoin::{consensus, Psbt, Transaction};
-use kaleidoswap::swaps::rgb::{FinalizedRgbSpend, RgbLock, RgbLockConsignment, RgbPsbtTemplate};
+use kaleidoswap::swaps::rgb::{
+    FinalizedRgbSpend, RgbLock, RgbLockConsignment, RgbPsbtTemplate, DEFAULT_MAX_SUBMARINE_HTLC_SAT,
+};
 use ldk_server_client::ldk_server_grpc::api::*;
 use rgb_lib::{
     wallet::{
@@ -104,7 +106,7 @@ impl Bridge {
             "lock" => {
                 let lock: RgbLock = serde_json::from_value(v["lock"].clone())?;
                 ensure!(
-                    lock.asset_id == self.asset && lock.htlc_sat <= 1000,
+                    lock.asset_id == self.asset && lock.htlc_sat <= DEFAULT_MAX_SUBMARINE_HTLC_SAT,
                     "wallet lock policy"
                 );
                 let txid = tokio::task::block_in_place(|| wallet::lock(w, online, &lock))?;

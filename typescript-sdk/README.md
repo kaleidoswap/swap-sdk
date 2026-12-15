@@ -761,9 +761,11 @@ See [the wallet adapter example](examples/advanced/05-rgb-spend.ts) and
 [the RGB design](../docs/rgb-swaps-plan.md). The adapter is a coordination example;
 the [native regtest example](../examples/rgb-regtest/README.md) records actual RGB wallet validation.
 
-Submarine BTC collateral is capped at 1000 sats by default, independently of
-`maxFee`/`max_fee`. The maker receives all of it on a successful claim. Choose
-any larger cap locally before reading the response: pass `rgbMaxHtlcSat` as the fourth argument to `createSubmarineSwap`.
+Submarine BTC collateral (`htlcSat`) is capped at 25,000 sats by default, independently of
+`maxFee`/`max_fee`. The maker receives all of it on a successful claim. A maker
+may size `htlcSat` per swap so that its claim pays its own fee: 2,916 sats at 5 sat/vB, more as
+fees rise. The default covers rates up to 51 sat/vB. Choose any other cap, higher or lower,
+locally before reading the response: pass `rgbMaxHtlcSat` as the fourth argument to `createSubmarineSwap`.
 The cap is never sent to the maker. RGB spend preparation requires the actual
 colored lock transaction; address discovery can select unrelated BTC outputs.
 Before paying a reverse invoice, compare its `claimFeeRate` with your current

@@ -258,14 +258,19 @@ async fn run() -> Result<()> {
         PublicKey::new(rkey.public_key()),
     ))?;
     let destination = rgb!(wallet::destination(&mut taker))?;
+    // A rate no HTLC can pay: the maker may size htlcSat to cover a spend at
+    // the live rate.
+    let unaffordable = rprev.value.to_sat();
     let insufficient = PreparedRgbSpend::new(
         SwapTxKind::Refund,
         script.clone(),
         &destination,
         CHAIN,
         (rop, rprev.clone()),
-        RgbSpendFunding::HtlcValue { fee_rate_sat_vb: 5 },
-        5000,
+        RgbSpendFunding::HtlcValue {
+            fee_rate_sat_vb: unaffordable,
+        },
+        unaffordable * 1000,
     );
     ensure!(
         matches!(

@@ -56,7 +56,13 @@ pub const MIN_COLORED_OUTPUT_SAT: u64 = 546;
 
 /// Default maximum BTC collateral the taker authorizes for a submarine RGB lock.
 /// The maker receives these sats on a successful claim; this is not a miner fee.
-pub const DEFAULT_MAX_SUBMARINE_HTLC_SAT: u64 = 1_000;
+///
+/// A maker may size the lock per swap so that its claim (about 237 vB) pays its
+/// own fee `F`: `546 + F + max(F, 546)` sats with the usual 2x fee headroom, so
+/// 2,916 at 5 sat/vB and 24,246 at 50. This default covers claim fee rates up
+/// to 51 sat/vB. It is a fixed local bound, never read from the response; a
+/// caller that accepts more, or less, passes its own cap.
+pub const DEFAULT_MAX_SUBMARINE_HTLC_SAT: u64 = 25_000;
 
 /// Sequence of the HTLC input of every RGB spend, claim or refund: the same
 /// as the maker's own spends.

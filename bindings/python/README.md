@@ -340,9 +340,11 @@ confirmations using the chain and rgb-lib: there is no reverse
 before it. Asset amounts use contract units; `htlc_sat` and fees use sats.
 
 
-Submarine BTC collateral is capped at 1000 sats by default, independently of
-`maxFee`/`max_fee`. The maker receives all of it on a successful claim. Choose
-any larger cap locally before reading the response: set `rgb_max_htlc_sat` on `CreateSubmarineRequest`.
+Submarine BTC collateral (`htlcSat`) is capped at 25,000 sats by default, independently of
+`maxFee`/`max_fee`. The maker receives all of it on a successful claim. A maker
+may size `htlcSat` per swap so that its claim pays its own fee: 2,916 sats at 5 sat/vB, more as
+fees rise. The default covers rates up to 51 sat/vB. Choose any other cap, higher or lower,
+locally before reading the response: set `rgb_max_htlc_sat` on `CreateSubmarineRequest`.
 The cap is never sent to the maker. RGB spend preparation requires the actual
 colored lock transaction; address discovery can select unrelated BTC outputs.
 Before paying a reverse invoice, compare its `claimFeeRate` with your current

@@ -123,6 +123,17 @@ async def main(url):
         assert "rgbContractId" not in REQUESTS[-1]
         assert "rgb_contract_id" not in REQUESTS[-1]
         if not reverse:
+            # Accepted by default: a flat 1,000 sats (above), one sized to fund
+            # the maker's claim at 5 sat/vB, and the default cap itself.
+            for accepted in [2916, 25000]:
+                REPLY["rgb"]["htlcSat"] = accepted
+                assert (await create(request)).rgb.htlc_sat == accepted
+            REPLY["rgb"]["htlcSat"] = 25001
+            await expect_async_error(lambda: create(request), "collateral cap")
+            request.rgb_max_htlc_sat = 1000
+            REPLY["rgb"]["htlcSat"] = 2916
+            await expect_async_error(lambda: create(request), "collateral cap")
+            request.rgb_max_htlc_sat = None
             REPLY["rgb"]["htlcSat"] = 5000000
             await expect_async_error(lambda: create(request), "collateral cap")
             request.rgb_max_htlc_sat = 5000000

@@ -47,6 +47,21 @@ def chain_transaction(txid):
                 'minerFeeSat': tx['fee'], 'confirmed': True,
                 'unaccountedSat': ins - outs - tx['fee']}
 
+def check_payout(order, spend):
+    # A spend with wallet fee inputs keeps the whole htlcSat on the colored payout.
+    # One that spends the HTLC alone pays its fee from htlcSat: the rest stays on
+    # the payout, or leaves 546 there and at least 546 of vanilla change at output 2.
+    outs = [o['value'] for o in spend['vout']]
+    assert outs[0] == 0
+    if len(spend['vin']) > 1:
+        assert outs[1] == order['htlcSat']
+        return
+    assert sum(outs[1:]) == order['htlcSat'] - spend['fee']
+    if len(outs) == 2:
+        assert outs[1] >= 546
+    else:
+        assert len(outs) == 3 and outs[1] == 546 and outs[2] >= 546
+
 flows = {}
 labels = ['submarine', 'submarineRefund', 'reverse', 'reverseRefund']
 for label, order in zip(labels, ORDERS):
@@ -80,10 +95,10 @@ for label, order in zip(labels, ORDERS):
                    'depositRoundingUpCardUnits': quoted_contract * 100 - lo,
                    'cardUnitsPerContractUnit': 100, 'quoteDifferenceUnits': 0}
     else:
-        # Maker RGB venue: 1560 sat estimated lock fee + 1521 sat claim carrier,
+        # Maker RGB venue: 1560 sat estimated lock fee + the sats the lock carries,
         # converted at the locked card rate and rounded up, above the card's floor.
         gross = order['fromAmount'] * n // d
-        network_raw = ceildiv(3081 * n, d)
+        network_raw = ceildiv((1560 + order['htlcSat']) * n, d)
         service_raw = gross * 50 // 10000
         net_raw = gross - network_raw - service_raw
         net = net_raw // 100
@@ -107,7 +122,7 @@ for label, order in zip(labels, ORDERS):
     vout = order['lockVout']
     assert lock['vout'][vout]['value'] == order['htlcSat']
     assert any(i['txid'] == r['lockTxid'] and i['vout'] == vout for i in spend['vin'])
-    assert spend['vout'][1]['value'] == (546 if label == 'reverse' else order['htlcSat'])
+    check_payout(order, spend)
     if label == 'submarine':
         payment_hash = next(p['hash'] for p in WALLETS['lightning']['maker']['payments'] if p['direction'] == 1 and p['status'] == 1)
         sender, receiver = 'maker', 'taker'
