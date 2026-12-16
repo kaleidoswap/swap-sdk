@@ -139,6 +139,7 @@ tokio-tungstenite-wasm = { version = "0.6.0", features = ["rustls-tls-webpki-roo
 bip85_extended = "1.1.0"
 lightning = "0.2.2"
 zeroize = "1.9.0"
+getrandom = { version = "0.2", features = ["js"] }
 
 [target.'cfg(not(all(target_family = "wasm", target_os = "unknown")))'.dependencies]
 # `net` + `rt` for the LNURL egress resolver (`tokio::net::lookup_host`);
@@ -148,9 +149,8 @@ electrum-client = { version = "0.25.2", default-features = false, features = ["u
 rustls = { version = "0.23.32", default-features = false, features = ["ring"], optional = true }
 
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
-getrandom = { version = "0.2", features = ["js"] }
 js-sys = "0.3.77"
-web-sys = { version = "0.3.77", features = ["Request", "RequestInit", "RequestRedirect", "RequestCredentials", "Response", "Headers", "AbortController", "AbortSignal"] }
+web-sys = { version = "0.3.77", features = ["Request", "RequestInit", "RequestRedirect", "RequestCredentials", "Response", "Headers", "AbortController", "AbortSignal", "ReadableStream"] }
 wasm-bindgen = "0.2.100"
 wasm-bindgen-futures = "0.4.50"
 gloo-timers = { version = "0.3.0", features = ["futures"] }

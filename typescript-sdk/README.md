@@ -64,10 +64,10 @@ one JSON file per swap; give it a directory under your application's data
 directory, outside any source tree and out of version control. A relative
 path resolves against the working directory. `MemoryStore` keeps nothing past
 the process: use it in tests only, never for a swap you fund. In a browser, or
-to keep swaps in your own database, pass any object with `get`, `put`, `list`
-and `nextIndex`: the `SwapStore` interface, whose methods may return a value
-or a promise. Records are plain JSON-compatible objects; persist them
-verbatim. Their `state` carries the maker's `swapAuth` and the material a
+to keep swaps in your own database, pass any object with `get`, `create`,
+`put`, `list` and `nextIndex`: the `SwapStore` interface, whose methods may
+return a value or a promise. Records are plain JSON-compatible objects;
+persist them verbatim. Their `state` carries the maker's `swapAuth` and the material a
 refund needs, so treat the store as secret and do not log records or send them
 to telemetry. A wallet that keeps its keys elsewhere, such as a hardware device or a remote
 signer, implements `SwapSigner` (`publicKey`, `derivePreimage`, `signSchnorr`,
@@ -87,6 +87,8 @@ stays in the signer, and each one signs once.
 
 A store of your own follows the same rules, and:
 
+- `create` atomically stores a record only when its id is absent and reports
+  whether it did so.
 - `put` does not resolve until the record is durably stored.
 - `nextIndex` persists the advanced counter before it resolves, is atomic
   across callers, and never goes backwards.
@@ -473,8 +475,11 @@ swaps on one chain while funding or watching another.
 
 `kaleidoswap/pay-through` is a small HTTP client for the maker's
 `POST /v2/swap/pay` and `GET /v2/swap/{id}`. It needs no WASM initialization.
-The maker must enable `swap.pay_through_enabled` (off by default), and the
-caller still pays the returned Lightning invoice with its own wallet.
+The maker must enable both `swap.pay_through_enabled` and
+`swap.pay_through_settle_first`. The caller pays the Lightning invoice from
+its own wallet. This is a custodial flow. The maker confirms receipt before
+sending to the address. A delayed or uncertain payout needs reconciliation
+by the maker. The payer cannot rely on a timeout to reverse the payment.
 
 ```ts
 import { PayThroughClient } from "kaleidoswap/pay-through";

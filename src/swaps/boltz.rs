@@ -25,6 +25,7 @@ use crate::swaps::rgb::RgbLock;
 use crate::swaps::timeout;
 #[cfg(feature = "ws")]
 use crate::util::ensure_rustls_crypto_provider;
+use crate::util::response_body;
 use crate::{error::Error, network::Chain, util::secrets::Preimage};
 use crate::{BtcSwapScript, LiquidAssetContext, LiquidSwapScript};
 use bitcoin::secp256k1;
@@ -54,6 +55,10 @@ pub const BOLTZ_REGTEST: &str = "http://localhost:9001/v2";
 ///
 /// [`BitcoinChain::BitcoinSignet`]: BitcoinChain::BitcoinSignet
 pub const KALEIDOSWAP_SIGNET_URL_V2: &str = "https://maker.signet.kaleidoswap.com/v2";
+
+/// Maker JSON can include transaction hex and RGB consignments, so its bound
+/// is intentionally larger than the LNURL bound while remaining finite.
+const MAKER_RESPONSE_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Header carrying the per-swap taker credential the KaleidoSwap maker issues
 /// as `swapAuth` on a create response.
@@ -93,7 +98,7 @@ fn check_limits_within(maximal: u64, minimal: u64, output_amount: u64) -> Result
 }
 
 /// Various limits of swap parameters
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PairLimits {
     /// Maximum swap amount
@@ -111,7 +116,7 @@ impl PairLimits {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmarinePairLimits {
     /// Maximum swap amount
@@ -132,7 +137,7 @@ impl SubmarinePairLimits {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReverseLimits {
     /// Maximum swap amount
@@ -148,14 +153,14 @@ impl ReverseLimits {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PairMinerFees {
     pub lockup: u64,
     pub claim: u64,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChainMinerFees {
     pub server: u64,
@@ -183,7 +188,7 @@ pub fn partner_fee_part(total: u64, amount: u64, partner_percentage: Option<f64>
     (part.min(total as u128)) as u64
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChainFees {
     /// The service fee in percent, including the partner fee when there is
@@ -230,7 +235,7 @@ impl ChainFees {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReverseFees {
     /// The service fee in percent, including the partner fee when there is
@@ -276,7 +281,7 @@ impl ReverseFees {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmarineFees {
     /// The percentage of the "send amount" that is charged by Boltz as "Boltz Fee".
@@ -316,7 +321,7 @@ impl SubmarineFees {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChainPair {
     /// Pair hash, representing an id for an asset-pair swap
@@ -338,7 +343,7 @@ pub struct ChainPair {
     pub fee_asset_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReversePair {
     /// Pair hash, representing an id for an asset-pair swap
@@ -357,7 +362,7 @@ pub struct ReversePair {
     pub fee_asset_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmarinePair {
     /// Pair hash, representing an id for an asset-pair swap
@@ -374,6 +379,134 @@ pub struct SubmarinePair {
     pub to_asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fee_asset_id: Option<String>,
+}
+
+const MAX_RETAINED_PAIR_CARDS: usize = 1_024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct PairCardKey {
+    from: String,
+    to: String,
+    hash: String,
+}
+
+#[derive(Debug)]
+enum RetainedPairCard<P> {
+    Card(P),
+    Conflicting,
+}
+
+#[derive(Debug, Default)]
+struct RetainedPairCards {
+    submarine: HashMap<PairCardKey, RetainedPairCard<SubmarinePair>>,
+    reverse: HashMap<PairCardKey, RetainedPairCard<ReversePair>>,
+    chain: HashMap<PairCardKey, RetainedPairCard<ChainPair>>,
+}
+
+impl RetainedPairCards {
+    fn remember<P: Clone + PartialEq>(
+        retained: &mut HashMap<PairCardKey, RetainedPairCard<P>>,
+        pairs: &HashMap<String, HashMap<String, P>>,
+        hash_of: impl Fn(&P) -> &str,
+        kind: &str,
+    ) -> Result<(), Error> {
+        let mut new_cards = 0usize;
+        for (from, pairs) in pairs {
+            for (to, pair) in pairs {
+                let key = PairCardKey {
+                    from: from.clone(),
+                    to: to.clone(),
+                    hash: hash_of(pair).to_owned(),
+                };
+                if !retained.contains_key(&key) {
+                    new_cards = new_cards.saturating_add(1);
+                }
+            }
+        }
+        if retained.len().saturating_add(new_cards) > MAX_RETAINED_PAIR_CARDS {
+            return Err(Error::Protocol(format!(
+                "Too many distinct {kind} pair cards were served by this maker"
+            )));
+        }
+
+        for (from, pairs) in pairs {
+            for (to, pair) in pairs {
+                let key = PairCardKey {
+                    from: from.clone(),
+                    to: to.clone(),
+                    hash: hash_of(pair).to_owned(),
+                };
+                match retained.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(mut entry) => {
+                        let conflicts = matches!(
+                            entry.get(),
+                            RetainedPairCard::Card(previous) if previous != pair
+                        );
+                        if conflicts {
+                            entry.insert(RetainedPairCard::Conflicting);
+                        }
+                    }
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(RetainedPairCard::Card(pair.clone()));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn accepted<P: Clone>(
+        retained: &HashMap<PairCardKey, RetainedPairCard<P>>,
+        from: &str,
+        to: &str,
+        pair_hash: Option<&str>,
+        kind: &str,
+    ) -> Result<Option<P>, Error> {
+        let Some(pair_hash) = pair_hash else {
+            return Ok(None);
+        };
+        let key = PairCardKey {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            hash: pair_hash.to_owned(),
+        };
+        match retained.get(&key) {
+            Some(RetainedPairCard::Card(pair)) => Ok(Some(pair.clone())),
+            Some(RetainedPairCard::Conflicting) => Err(Error::Protocol(format!(
+                "The maker served different {kind} pair cards with the same pairHash"
+            ))),
+            None => Err(Error::Protocol(format!(
+                "No retained {kind} pair card matches pairHash; fetch the pair card with this client before creating the swap"
+            ))),
+        }
+    }
+
+    fn remember_submarine(&mut self, pairs: &GetSubmarinePairsResponse) -> Result<(), Error> {
+        Self::remember(
+            &mut self.submarine,
+            &pairs.pairs,
+            |pair| pair.hash.as_str(),
+            "submarine",
+        )
+    }
+
+    fn remember_reverse(&mut self, pairs: &GetReversePairsResponse) -> Result<(), Error> {
+        Self::remember(
+            &mut self.reverse,
+            &pairs.pairs,
+            |pair| pair.hash.as_str(),
+            "reverse",
+        )
+    }
+
+    fn remember_chain(&mut self, pairs: &GetChainPairsResponse) -> Result<(), Error> {
+        Self::remember(
+            &mut self.chain,
+            &pairs.pairs,
+            |pair| pair.hash.as_str(),
+            "chain",
+        )
+    }
 }
 
 /// `from` currency → `to` currency → pair, exactly as the server sends it.
@@ -477,9 +610,10 @@ pub struct GetReversePairsResponse {
     pub pairs: HashMap<String, HashMap<String, ReversePair>>,
 }
 
-/// Resolve the pair card a caller accepted. `None` when no `pair_hash` was
-/// pinned (the response is then a fresh quote); otherwise the served pair has
-/// to carry exactly that hash.
+/// Resolve a pair card within a caller-retained response snapshot. `None` when
+/// no `pair_hash` was pinned (the response is then a fresh quote); otherwise
+/// the card in this snapshot has to carry exactly that hash. This does not turn
+/// a later response into the snapshot the caller originally accepted.
 fn accepted_pair<'a, P>(
     pair: Option<&'a P>,
     hash_of: impl Fn(&P) -> &str,
@@ -501,8 +635,8 @@ fn accepted_pair<'a, P>(
 }
 
 impl GetReversePairsResponse {
-    /// The pair behind `pair_hash`, or `None` when no hash was pinned. Errors
-    /// when the served pair carries a different hash.
+    /// The pair behind `pair_hash` in this response snapshot, or `None` when
+    /// no hash was pinned. Errors when the snapshot carries a different hash.
     pub fn accepted(
         &self,
         from: &str,
@@ -772,15 +906,14 @@ fn api_key_redirect_advice(sent_to: &reqwest::Url, came_from: &reqwest::Url) -> 
 const SWAP_CREATION_ENDPOINTS: [&str; 4] =
     ["swap/submarine", "swap/reverse", "swap/chain", "swap/pay"];
 
-/// A maker's answer, read to the end as it arrived: the status, the URL the
-/// request ended at, the headers and the body text.
+/// A maker's answer, read within the transport limit as it arrived: the
+/// status, the URL the request ended at, the headers and the body text.
 ///
 /// One shape on both targets. Native fills it from a [`reqwest::Response`];
 /// the browser from the [`web_sys::Response`] of a `fetch` that
-/// [`BoltzApiClientV2::send`] issued itself, so that the redirect policy is
-/// the SDK's on both. Reading the body up front costs nothing here — every
-/// caller reads it — and keeps the per-request deadline covering the whole
-/// exchange on both targets.
+/// [`BoltzApiClientV2::send`] issued itself, so that the redirect policy and
+/// body-size policy are the SDK's on both. Every caller reads the body, and
+/// reading it here keeps the per-request deadline covering the whole exchange.
 #[derive(Debug)]
 pub(crate) struct MakerResponse {
     status: reqwest::StatusCode,
@@ -815,7 +948,8 @@ impl MakerResponse {
         let status = response.status();
         let url = response.url().clone();
         let headers = response.headers().clone();
-        let body = response.text().await?;
+        let body =
+            response_body::reqwest_text(response, MAKER_RESPONSE_BODY_LIMIT, "maker").await?;
         Ok(Self {
             status,
             url,
@@ -829,8 +963,6 @@ impl MakerResponse {
         response: web_sys::Response,
         sent_to: reqwest::Url,
     ) -> Result<Self, Error> {
-        use wasm_bindgen_futures::JsFuture;
-
         let failure = |cause: wasm_bindgen::JsValue| fetch_failure(&sent_to, cause);
         let status = reqwest::StatusCode::from_u16(response.status()).map_err(|_| {
             Error::Protocol(format!(
@@ -865,15 +997,9 @@ impl MakerResponse {
                 headers.append(name, value);
             }
         }
-        let body = JsFuture::from(response.text().map_err(failure)?)
-            .await
-            .map_err(failure)?
-            .as_string()
-            .ok_or_else(|| {
-                Error::Protocol(format!(
-                    "the maker at {sent_to} answered with a body that is not text"
-                ))
-            })?;
+        let body =
+            response_body::browser_text(&response, MAKER_RESPONSE_BODY_LIMIT, "maker", failure)
+                .await?;
         Ok(Self {
             status,
             url,
@@ -963,6 +1089,7 @@ fn fetch_failure(url: &reqwest::Url, cause: wasm_bindgen::JsValue) -> Error {
 #[derive(Debug, Clone)]
 pub struct BoltzApiClientV2 {
     base_url: String,
+    parsed_base_url: reqwest::Url,
     http_client: reqwest::Client,
     timeout: Option<Duration>,
     /// The partner organization this client attributes its swaps to, when one
@@ -974,6 +1101,9 @@ pub struct BoltzApiClientV2 {
     /// The last [`ATTRIBUTION_HEADER`] value a successful maker response
     /// carried. Shared by clones of this client: they are one client.
     last_attribution: std::sync::Arc<std::sync::Mutex<Option<MakerAttribution>>>,
+    /// Complete pair cards previously returned to this client. Create helpers
+    /// use these immutable snapshots rather than fetching replacement cards.
+    retained_pair_cards: std::sync::Arc<std::sync::Mutex<RetainedPairCards>>,
 }
 
 /// How a client names its partner organization to the maker.
@@ -983,15 +1113,82 @@ enum Attribution {
     ApiKey(ApiKey),
 }
 
+/// Whether `host` is a literal name for this machine.
+///
+/// This deliberately does not resolve DNS: a hostname that happens to resolve
+/// to loopback now can resolve elsewhere later and is not eligible for HTTP.
+fn is_loopback(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    match host.trim_start_matches('[').trim_end_matches(']').parse() {
+        Ok(std::net::IpAddr::V4(v4)) => v4.is_loopback(),
+        Ok(std::net::IpAddr::V6(v6)) => v6.is_loopback(),
+        Err(_) => false,
+    }
+}
+
 impl BoltzApiClientV2 {
-    pub fn new(base_url: String, timeout: Option<Duration>) -> Self {
-        Self {
+    /// Build a client for a secure maker endpoint.
+    ///
+    /// Maker traffic may carry per-swap authorization, so the endpoint must
+    /// use HTTPS. Plain HTTP is accepted only for a literal loopback host used
+    /// by local development and regtest harnesses. URL userinfo is never
+    /// accepted because it creates an implicit `Authorization` header.
+    pub fn new(base_url: String, timeout: Option<Duration>) -> Result<Self, Error> {
+        let (base_url, parsed_base_url) = Self::validate_maker_url(base_url)?;
+        Ok(Self {
             base_url,
+            parsed_base_url,
             http_client: Self::default_http_client(),
             timeout,
             attribution: None,
             last_attribution: Default::default(),
+            retained_pair_cards: Default::default(),
+        })
+    }
+
+    /// Validate and normalize the base URL shared by every maker constructor.
+    fn validate_maker_url(base_url: String) -> Result<(String, reqwest::Url), Error> {
+        let url = reqwest::Url::parse(&base_url)?;
+        let Some(host) = url.host_str() else {
+            return Err(Error::Protocol(
+                "maker URL must name a host so requests stay bound to one origin".to_string(),
+            ));
+        };
+        let has_userinfo = base_url
+            .split_once("://")
+            .and_then(|(_, remainder)| remainder.split('/').next())
+            .is_some_and(|authority| authority.contains('@'));
+        if has_userinfo || !url.username().is_empty() || url.password().is_some() {
+            return Err(Error::Protocol(format!(
+                "maker URL for {host} must not contain a username or password"
+            )));
         }
+        if url.query().is_some() || url.fragment().is_some() {
+            return Err(Error::Protocol(format!(
+                "maker URL for {host} must not contain a query or fragment"
+            )));
+        }
+        match url.scheme() {
+            "https" => {}
+            "http" if is_loopback(host) => {}
+            "http" => {
+                return Err(Error::Protocol(format!(
+                    "refusing plain HTTP for remote maker {host}; use HTTPS, or a literal \
+                     loopback host for local development"
+                )))
+            }
+            scheme => {
+                return Err(Error::Protocol(format!(
+                    "maker URL for {host} uses {scheme}; only HTTP(S) is supported"
+                )))
+            }
+        }
+
+        let normalized = url.as_str().trim_end_matches('/').to_string();
+        let parsed = reqwest::Url::parse(&normalized)?;
+        Ok((normalized, parsed))
     }
 
     /// The client every constructor here builds: `reqwest::Client::new` except
@@ -1142,7 +1339,7 @@ impl BoltzApiClientV2 {
             Network::Signet => KALEIDOSWAP_SIGNET_URL_V2.to_string(),
             Network::Regtest => BOLTZ_REGTEST.to_string(),
         };
-        Ok(Self::new(base_url, None))
+        Self::new(base_url, None)
     }
 
     /// Client over a caller-supplied `reqwest::Client`, keeping its proxy, TLS
@@ -1159,14 +1356,17 @@ impl BoltzApiClientV2 {
         base_url: String,
         http_client: reqwest::Client,
         timeout: Option<Duration>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, Error> {
+        let (base_url, parsed_base_url) = Self::validate_maker_url(base_url)?;
+        Ok(Self {
             base_url,
+            parsed_base_url,
             http_client,
             timeout,
             attribution: None,
             last_attribution: Default::default(),
-        }
+            retained_pair_cards: Default::default(),
+        })
     }
 
     /// Bind a partner key to this client.
@@ -1253,7 +1453,19 @@ impl BoltzApiClientV2 {
     }
 
     pub fn get_ws_url(&self) -> String {
-        self.base_url.clone().replace("http", "ws") + "/ws"
+        let mut ws_url = self.parsed_base_url.clone();
+        let scheme = if ws_url.scheme() == "https" {
+            "wss"
+        } else {
+            "ws"
+        };
+        ws_url.set_scheme(scheme).expect("validated HTTP(S) URL");
+        ws_url
+            .path_segments_mut()
+            .expect("maker URL has an authority")
+            .pop_if_empty()
+            .push("ws");
+        ws_url.to_string()
     }
 
     /// Returns the web socket connection to the boltz server
@@ -1405,9 +1617,9 @@ impl BoltzApiClientV2 {
         if carried.is_empty() {
             return Ok(());
         }
-        let sent_to = reqwest::Url::parse(&self.base_url)?;
+        let sent_to = &self.parsed_base_url;
         let came_from = response.url();
-        if same_origin(&sent_to, came_from) {
+        if same_origin(sent_to, came_from) {
             return Ok(());
         }
 
@@ -1429,7 +1641,7 @@ impl BoltzApiClientV2 {
             ));
         }
         if carried.contains(&API_KEY_HEADER) {
-            message.push_str(&api_key_redirect_advice(&sent_to, came_from));
+            message.push_str(&api_key_redirect_advice(sent_to, came_from));
         }
         Err(Error::Protocol(message))
     }
@@ -1711,14 +1923,13 @@ impl BoltzApiClientV2 {
         let Some(api_key) = self.api_key() else {
             return Ok(req_builder);
         };
-        let configured = reqwest::Url::parse(&self.base_url)?;
         let target = reqwest::Url::parse(url)?;
-        if !same_origin(&configured, &target) {
+        if !same_origin(&self.parsed_base_url, &target) {
             return Err(Error::Protocol(format!(
                 "refusing to send partner key {} to {} — it is bound to {}",
                 api_key.redacted(),
                 target.host_str().unwrap_or(url),
-                configured.host_str().unwrap_or(&self.base_url),
+                self.parsed_base_url.host_str().unwrap_or(&self.base_url),
             )));
         }
         Ok(req_builder.header(API_KEY_HEADER, api_key.bearer_header_value()?))
@@ -1779,15 +1990,105 @@ impl BoltzApiClientV2 {
     }
 
     pub async fn get_submarine_pairs(&self) -> Result<GetSubmarinePairsResponse, Error> {
-        self.get_json("swap/submarine").await
+        let pairs = self.get_json("swap/submarine").await?;
+        self.retained_pair_cards
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remember_submarine(&pairs)?;
+        Ok(pairs)
     }
 
     pub async fn get_reverse_pairs(&self) -> Result<GetReversePairsResponse, Error> {
-        self.get_json("swap/reverse").await
+        let pairs = self.get_json("swap/reverse").await?;
+        self.retained_pair_cards
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remember_reverse(&pairs)?;
+        Ok(pairs)
     }
 
     pub async fn get_chain_pairs(&self) -> Result<GetChainPairsResponse, Error> {
-        self.get_json("swap/chain").await
+        let pairs = self.get_json("swap/chain").await?;
+        self.retained_pair_cards
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remember_chain(&pairs)?;
+        Ok(pairs)
+    }
+
+    /// Fetch only the current submarine card's Liquid asset claim for a local
+    /// trust cross-check. This internal create-time read is deliberately not
+    /// retained as a card the caller accepted.
+    pub async fn get_submarine_pair_asset_context(
+        &self,
+        from: Currency,
+        to: Currency,
+    ) -> Result<Option<LiquidAssetContext>, Error> {
+        let pairs: GetSubmarinePairsResponse = self.get_json("swap/submarine").await?;
+        pairs.expected_liquid_asset_context(from, to)
+    }
+
+    /// See [`Self::get_submarine_pair_asset_context`].
+    pub async fn get_reverse_pair_asset_context(
+        &self,
+        from: Currency,
+        to: Currency,
+    ) -> Result<Option<LiquidAssetContext>, Error> {
+        let pairs: GetReversePairsResponse = self.get_json("swap/reverse").await?;
+        pairs.expected_liquid_asset_context(from, to)
+    }
+
+    /// See [`Self::get_submarine_pair_asset_context`].
+    pub async fn get_chain_pair_asset_context(
+        &self,
+        from: Currency,
+        to: Currency,
+    ) -> Result<Option<LiquidAssetContext>, Error> {
+        let pairs: GetChainPairsResponse = self.get_json("swap/chain").await?;
+        pairs.expected_liquid_asset_context(from, to)
+    }
+
+    /// The immutable submarine card this client previously returned for the
+    /// route and hash. A pinned create must resolve here before any maker I/O.
+    pub fn retained_submarine_pair(
+        &self,
+        from: &str,
+        to: &str,
+        pair_hash: Option<&str>,
+    ) -> Result<Option<SubmarinePair>, Error> {
+        let retained = self
+            .retained_pair_cards
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        RetainedPairCards::accepted(&retained.submarine, from, to, pair_hash, "submarine")
+    }
+
+    /// See [`Self::retained_submarine_pair`].
+    pub fn retained_reverse_pair(
+        &self,
+        from: &str,
+        to: &str,
+        pair_hash: Option<&str>,
+    ) -> Result<Option<ReversePair>, Error> {
+        let retained = self
+            .retained_pair_cards
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        RetainedPairCards::accepted(&retained.reverse, from, to, pair_hash, "reverse")
+    }
+
+    /// See [`Self::retained_submarine_pair`].
+    pub fn retained_chain_pair(
+        &self,
+        from: &str,
+        to: &str,
+        pair_hash: Option<&str>,
+    ) -> Result<Option<ChainPair>, Error> {
+        let retained = self
+            .retained_pair_cards
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        RetainedPairCards::accepted(&retained.chain, from, to, pair_hash, "chain")
     }
 
     pub async fn post_swap_req(
@@ -1877,7 +2178,10 @@ impl BoltzApiClientV2 {
     /// A refusal is a `200` carrying `rfq_refusal`, so it comes back as
     /// [`corridor::RfqAnswer::Refusal`] rather than an error: the maker
     /// decided, and the reason is the whole answer. Only a transport failure
-    /// or a body that is neither a quote nor a refusal is an [`Error`].
+    /// or a body that is neither a quote nor a refusal is an [`Error`]. Before
+    /// returning, the answer is verified against the request id, version and
+    /// pair; Lightning-send quotes are also bound to the requested invoice and
+    /// required covenant fields.
     ///
     /// Prefer [`Self::quote_lightning_send`] / [`Self::quote_lightning_receive`],
     /// which build the envelope; this takes one already built.
@@ -1889,16 +2193,20 @@ impl BoltzApiClientV2 {
         let response = self
             .request_response(Method::POST, url, request, None)
             .await?;
-        Self::parse_json_response(response)
+        let answer: corridor::RfqAnswer = Self::parse_json_response(response)?;
+        answer.verify_against_request(request)?;
+        Ok(answer)
     }
 
     /// Quote `arkade:BTC->lightning:BTC`: the trader will fund an Arkade
     /// lockup for the maker to pay its invoice from.
     ///
-    /// Run [`corridor::RfqQuote::assert_fundable`] immediately before funding,
-    /// and derive the covenant from the quote's binding fields to compare
-    /// against `profile.lockup_address` — funding is the acceptance, and a
-    /// wrong address is money behind a tree the maker will never claim.
+    /// The returned answer has already been checked against the request,
+    /// including the invoice's payment hash and exact amount. Run
+    /// [`corridor::RfqQuote::assert_fundable`] immediately before funding, and
+    /// derive the covenant from the quote's binding fields to compare against
+    /// `profile.lockup_address` — funding is the acceptance, and a wrong
+    /// address is money behind a tree the maker will never claim.
     pub async fn quote_lightning_send(
         &self,
         request: &corridor::LightningSendRequest,
@@ -2360,7 +2668,7 @@ impl BoltzApiClientV2 {
         let challenge: SwapAuthRecoveryChallenge = self
             .post_json(&format!("swap/{swap_id}/auth/challenge"), json!({}))
             .await?;
-        let signature = sign_auth_recovery_challenge(swap_id, &challenge, keys)?;
+        let signature = sign_auth_recovery_challenge(&self.base_url, swap_id, &challenge, keys)?;
         let response: SwapAuthRecoveryResponse = self
             .post_json(
                 &format!("swap/{swap_id}/auth/recover"),
@@ -2415,7 +2723,7 @@ impl BoltzApiClientV2 {
     }
 }
 
-const AUTH_RECOVERY_DOMAIN: &[u8] = b"kaleidoswap/swap-auth-recovery/v1\0";
+const AUTH_RECOVERY_DOMAIN: &[u8] = b"kaleidoswap/swap-auth-recovery/v2\0";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2444,7 +2752,15 @@ fn validate_recovery_swap_id(id: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// Canonical public API identity, derived solely from trusted configuration.
+pub(crate) fn recovery_identity(base: &str) -> Option<String> {
+    BoltzApiClientV2::validate_maker_url(base.to_owned())
+        .ok()
+        .map(|(base, _)| base)
+}
+
 fn sign_auth_recovery_challenge(
+    base: &str,
     id: &str,
     challenge: &SwapAuthRecoveryChallenge,
     keys: &secp256k1::Keypair,
@@ -2462,7 +2778,10 @@ fn sign_auth_recovery_challenge(
         return Err(invalid());
     }
     let mut engine = sha256::Hash::engine();
+    let identity = recovery_identity(base).ok_or_else(invalid)?;
     engine.input(AUTH_RECOVERY_DOMAIN);
+    engine.input(identity.as_bytes());
+    engine.input(&[0]);
     engine.input(id.as_bytes());
     engine.input(&bytes);
     let message =
@@ -5100,6 +5419,26 @@ mod tests {
     #[cfg(all(target_family = "wasm", target_os = "unknown"))]
     wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
+    #[macros::test_all]
+    fn websocket_url_changes_only_the_parsed_scheme() {
+        let cases = [
+            ("http://localhost:9001/v2", "ws://localhost:9001/v2/ws"),
+            (
+                "https://http-maker.example:8443/v2/http/",
+                "wss://http-maker.example:8443/v2/http/ws",
+            ),
+        ];
+
+        for (base_url, expected) in cases {
+            assert_eq!(
+                BoltzApiClientV2::new(base_url.to_string(), None)
+                    .unwrap()
+                    .get_ws_url(),
+                expected,
+            );
+        }
+    }
+
     /// A mature or nearly mature timeout must be refused before anything is
     /// paid: the maker refunds at that height, and a claim then only leaks
     /// the preimage.
@@ -5330,6 +5669,7 @@ mod tests {
         let (url, maker) = capture_one_request_answering(response);
 
         let swap = BoltzApiClientV2::new(url, None)
+            .unwrap()
             .get_swap("01KZZYB138E7C3HZX7Q1YBGAQG")
             .await
             .unwrap();
@@ -5828,6 +6168,57 @@ mod tests {
         );
         assert!(pairs.accepted("BTC", "BTC", Some("h2")).is_err());
         assert!(pairs.accepted("BTC", "L-BTC", Some("h1")).is_err());
+    }
+
+    #[test]
+    fn retained_pair_card_is_immutable_for_its_hash() {
+        let first: GetReversePairsResponse = serde_json::from_value(serde_json::json!({
+            "BTC": { "BTC": {
+                "hash": "h1",
+                "rate": 1.0,
+                "limits": { "maximal": 25_000_000, "minimal": 10_000 },
+                "fees": { "percentage": 0.5, "minerFees": { "lockup": 300, "claim": 200 } },
+            }},
+        }))
+        .unwrap();
+        let mut retained = RetainedPairCards::default();
+        retained.remember_reverse(&first).unwrap();
+        retained.remember_reverse(&first).unwrap();
+        assert!(RetainedPairCards::accepted(
+            &retained.reverse,
+            "BTC",
+            "BTC",
+            Some("unknown"),
+            "reverse",
+        )
+        .is_err());
+        assert_eq!(
+            RetainedPairCards::accepted(&retained.reverse, "BTC", "BTC", Some("h1"), "reverse")
+                .unwrap()
+                .unwrap()
+                .rate,
+            1.0
+        );
+
+        let changed: GetReversePairsResponse = serde_json::from_value(serde_json::json!({
+            "BTC": { "BTC": {
+                "hash": "h1",
+                "rate": 0.5,
+                "limits": { "maximal": 25_000_000, "minimal": 10_000 },
+                "fees": { "percentage": 2.0, "minerFees": { "lockup": 300, "claim": 200 } },
+            }},
+        }))
+        .unwrap();
+        retained.remember_reverse(&changed).unwrap();
+        let err =
+            RetainedPairCards::accepted(&retained.reverse, "BTC", "BTC", Some("h1"), "reverse")
+                .unwrap_err();
+        assert!(err.to_string().contains("different reverse pair cards"));
+        assert!(
+            RetainedPairCards::accepted(&retained.reverse, "BTC", "BTC", None, "reverse")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -6482,7 +6873,7 @@ mod tests {
     /// credential.
     #[test]
     fn swap_auth_travels_in_the_header_the_maker_reads() {
-        let client = BoltzApiClientV2::new(BOLTZ_REGTEST.to_string(), None);
+        let client = BoltzApiClientV2::new(BOLTZ_REGTEST.to_string(), None).unwrap();
         let url = format!("{BOLTZ_REGTEST}/swap/chain/some-id/quote");
         let auth = "c0ffee2ac2b0d2ff1a8f5b7e6d4c3b2a19081726354453627180a9b8c7d6e5f4";
 
@@ -6550,7 +6941,7 @@ mod tests {
                 .unwrap();
                 let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", body.len(), body).into_bytes();
                 let (url, maker) = capture_one_request_answering(response);
-                let client = BoltzApiClientV2::new(url, None);
+                let client = BoltzApiClientV2::new(url, None).unwrap();
                 if chain {
                     client
                         .get_chain_partial_sig_with_swap_auth(
@@ -6611,6 +7002,7 @@ mod tests {
             b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n".to_vec(),
         );
         BoltzApiClientV2::new(url, None)
+            .unwrap()
             .post_submarine_rgb_lock(id, &lock, &auth)
             .await
             .unwrap();
@@ -6634,6 +7026,7 @@ mod tests {
             .into_bytes(),
         );
         let err = BoltzApiClientV2::new(url, None)
+            .unwrap()
             .post_submarine_rgb_lock(id, &lock, &auth)
             .await
             .unwrap_err();
@@ -6654,6 +7047,7 @@ mod tests {
             .into_bytes(),
         );
         let fetched = BoltzApiClientV2::new(url, None)
+            .unwrap()
             .get_reverse_rgb_lock(id, &auth)
             .await
             .unwrap();
@@ -6666,7 +7060,7 @@ mod tests {
         assert!(lower.contains(&format!("x-swap-auth: {auth}")));
 
         // Neither route goes out without the credential.
-        let client = BoltzApiClientV2::new(BOLTZ_REGTEST.to_string(), None);
+        let client = BoltzApiClientV2::new(BOLTZ_REGTEST.to_string(), None).unwrap();
         assert!(client.post_submarine_rgb_lock(id, &lock, "").await.is_err());
         assert!(client.get_reverse_rgb_lock(id, "").await.is_err());
     }
@@ -6686,9 +7080,11 @@ mod tests {
             challenge: hex::encode(bytes),
             expires_at: 1_800_000_300,
         };
-        let signature = sign_auth_recovery_challenge(id, &challenge, &keys).unwrap();
+        let signature =
+            sign_auth_recovery_challenge("https://Maker.Example:443/v2/", id, &challenge, &keys)
+                .unwrap();
         let mut engine = sha256::Hash::engine();
-        engine.input(b"kaleidoswap/swap-auth-recovery/v1\0");
+        engine.input(b"kaleidoswap/swap-auth-recovery/v2\0https://maker.example/v2\0");
         engine.input(id.as_bytes());
         engine.input(&bytes);
         let message =
@@ -6699,10 +7095,31 @@ mod tests {
             &keys.x_only_public_key().0,
         )
         .unwrap();
+        assert_eq!(
+            hex::encode(message.as_ref()),
+            "0b7ccebd9a20f830c738dd75a7e877c989d15e187463c8cd93c7c0563002849f"
+        );
+        let other = sign_auth_recovery_challenge("https://other.example/v2", id, &challenge, &keys)
+            .unwrap();
+        assert_ne!(other, signature);
+        assert!(recovery_identity("http://maker.example/v2").is_none());
+        assert!(recovery_identity("https://user@maker.example/v2").is_none());
         challenge.expires_at += 1;
-        assert!(sign_auth_recovery_challenge(id, &challenge, &keys).is_err());
+        assert!(sign_auth_recovery_challenge(
+            "https://Maker.Example:443/v2/",
+            id,
+            &challenge,
+            &keys
+        )
+        .is_err());
         challenge.challenge = "00".repeat(32);
-        assert!(sign_auth_recovery_challenge(id, &challenge, &keys).is_err());
+        assert!(sign_auth_recovery_challenge(
+            "https://Maker.Example:443/v2/",
+            id,
+            &challenge,
+            &keys
+        )
+        .is_err());
         assert!(validate_recovery_swap_id("../admin").is_err());
         assert!(validate_recovery_swap_id(&id.to_lowercase()).is_err());
     }
@@ -6778,6 +7195,7 @@ mod tests {
 
         let (base_url, maker) = capture_one_request();
         BoltzApiClientV2::new(base_url, None)
+            .unwrap()
             .accept_quote("01KZZYB138E7C3HZX7Q1YBGAQG", 100_000, Some(auth))
             .await
             .unwrap();
@@ -6796,6 +7214,7 @@ mod tests {
         // is a different thing to the maker than an empty one.
         let (base_url, maker) = capture_one_request();
         BoltzApiClientV2::new(base_url, None)
+            .unwrap()
             .accept_quote("01KZZYB138E7C3HZX7Q1YBGAQG", 100_000, None)
             .await
             .unwrap();
@@ -6840,6 +7259,7 @@ mod tests {
         // A caller-supplied client on reqwest's default policy, which follows.
         let follows_redirects = reqwest::Client::builder().build().unwrap();
         let err = BoltzApiClientV2::with_client(base_url, follows_redirects, None)
+            .unwrap()
             .accept_quote("01KZZYB138E7C3HZX7Q1YBGAQG", 100_000, Some(auth))
             .await
             .unwrap_err();
@@ -6873,7 +7293,8 @@ mod tests {
         let client = BoltzApiClientV2::new(
             "https://maker.example/v2".to_string(),
             Some(Duration::from_secs(5)),
-        );
+        )
+        .unwrap();
         let url = format!("{}/swap/reverse/quote", client.base_url);
         let req_builder = client
             .http_client
@@ -6957,7 +7378,7 @@ mod tests {
               X-Kaleido-Attribution: none\r\nContent-Length: 2\r\n\r\n{}"
                 .to_vec(),
         );
-        let client = BoltzApiClientV2::new(base_url, None).with_api_key(
+        let client = BoltzApiClientV2::new(base_url, None).unwrap().with_api_key(
             "kld_live_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t"
                 .parse::<crate::kaleido::ApiKey>()
                 .unwrap(),
@@ -7003,7 +7424,7 @@ mod tests {
                 )
                 .into_bytes(),
             );
-            let client = BoltzApiClientV2::new(base_url, None).with_api_key(
+            let client = BoltzApiClientV2::new(base_url, None).unwrap().with_api_key(
                 "kld_test_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t"
                     .parse::<crate::kaleido::ApiKey>()
                     .unwrap(),
@@ -7080,6 +7501,7 @@ mod tests {
         let url = format!("{base_url}/swap/submarine");
 
         let authenticated = BoltzApiClientV2::new(base_url.to_string(), None)
+            .unwrap()
             .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap());
         let request = authenticated
             .maybe_add_api_key(authenticated.http_client.post(&url), &url)
@@ -7096,7 +7518,7 @@ mod tests {
 
         // The generic client authenticates nothing — that is the whole contract
         // with a Boltz maker, which has no notion of an organization key.
-        let generic = BoltzApiClientV2::new(base_url.to_string(), None);
+        let generic = BoltzApiClientV2::new(base_url.to_string(), None).unwrap();
         let request = generic
             .maybe_add_api_key(generic.http_client.post(&url), &url)
             .unwrap()
@@ -7116,11 +7538,13 @@ mod tests {
     #[test]
     fn the_organization_key_is_bound_to_the_configured_origin() {
         let base_url = "https://maker.signet.kaleidoswap.com/v2";
-        let client = BoltzApiClientV2::new(base_url.to_string(), None).with_api_key(
-            "kld_test_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t"
-                .parse::<crate::kaleido::ApiKey>()
-                .unwrap(),
-        );
+        let client = BoltzApiClientV2::new(base_url.to_string(), None)
+            .unwrap()
+            .with_api_key(
+                "kld_test_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t"
+                    .parse::<crate::kaleido::ApiKey>()
+                    .unwrap(),
+            );
 
         for elsewhere in [
             "https://blockstream.info/api/tx",
@@ -7164,6 +7588,7 @@ mod tests {
         // A GET route: no request body, nothing swap-specific, still attributed.
         let (base_url, maker) = capture_one_request();
         let client = BoltzApiClientV2::new(base_url, None)
+            .unwrap()
             .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap());
         let _ = client.get_height().await;
         let request = maker.join().unwrap().to_lowercase();
@@ -7180,6 +7605,7 @@ mod tests {
         // headers answering separate questions, and both must go out.
         let (base_url, maker) = capture_one_request();
         let client = BoltzApiClientV2::new(base_url, None)
+            .unwrap()
             .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap());
         let swap_auth = "c0ffee2ac2b0d2ff1a8f5b7e6d4c3b2a19081726354453627180a9b8c7d6e5f4";
         client
@@ -7198,7 +7624,10 @@ mod tests {
 
         // And an unauthenticated client sends neither.
         let (base_url, maker) = capture_one_request();
-        let _ = BoltzApiClientV2::new(base_url, None).get_height().await;
+        let _ = BoltzApiClientV2::new(base_url, None)
+            .unwrap()
+            .get_height()
+            .await;
         let request = maker.join().unwrap().to_lowercase();
         assert!(
             !request.contains("authorization:"),
@@ -7236,6 +7665,7 @@ mod tests {
         // A caller-supplied client on reqwest's default policy, which follows.
         let follows_redirects = reqwest::Client::builder().build().unwrap();
         let err = BoltzApiClientV2::with_client(base_url, follows_redirects, None)
+            .unwrap()
             .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap())
             .get_height()
             .await
@@ -7468,6 +7898,7 @@ mod tests {
 
         let follows_redirects = reqwest::Client::builder().build().unwrap();
         let heights = BoltzApiClientV2::with_client(base_url, follows_redirects, None)
+            .unwrap()
             .get_height()
             .await
             .expect("a keyless client carries nothing a redirect could disclose");
@@ -7775,6 +8206,41 @@ mod tests {
     }
 
     #[test]
+    fn maker_urls_share_one_transport_policy() {
+        for (base_url, normalized) in [
+            ("https://maker.example/v2/", "https://maker.example/v2"),
+            ("http://localhost:9001/v2", "http://localhost:9001/v2"),
+            ("http://127.0.0.1:9001/v2", "http://127.0.0.1:9001/v2"),
+            ("http://[::1]:9001/v2", "http://[::1]:9001/v2"),
+        ] {
+            let client = BoltzApiClientV2::new(base_url.to_string(), None).unwrap();
+            assert_eq!(client.base_url(), normalized);
+        }
+
+        for refused in [
+            "http://maker.example/v2",
+            "http://localhost.example/v2",
+            "ftp://maker.example/v2",
+            "https://user:password@maker.example/v2",
+            "https://@maker.example/v2",
+            "https://maker.example/v2?query",
+            "https://maker.example/v2#fragment",
+        ] {
+            assert!(
+                BoltzApiClientV2::new(refused.to_string(), None).is_err(),
+                "{refused} must be refused"
+            );
+        }
+
+        assert!(BoltzApiClientV2::with_client(
+            "http://maker.example/v2".to_string(),
+            reqwest::Client::new(),
+            None,
+        )
+        .is_err());
+    }
+
+    #[test]
     fn default_maker_endpoints_match_their_network() {
         assert_eq!(
             BoltzApiClientV2::default(Network::Signet).unwrap().base_url,
@@ -7792,7 +8258,9 @@ mod tests {
         assert!(BoltzApiClientV2::default(Network::Testnet).is_err());
         // The Boltz endpoints stay reachable, but only when named explicitly.
         assert_eq!(
-            BoltzApiClientV2::new(BOLTZ_TESTNET_URL_V2.to_string(), None).base_url,
+            BoltzApiClientV2::new(BOLTZ_TESTNET_URL_V2.to_string(), None)
+                .unwrap()
+                .base_url,
             BOLTZ_TESTNET_URL_V2,
         );
     }
@@ -7825,7 +8293,7 @@ mod tests {
     /// A client for a live third-party API, bounded by [`LIVE_API_TIMEOUT`].
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     fn live_client(base_url: &str) -> BoltzApiClientV2 {
-        BoltzApiClientV2::new(base_url.to_string(), Some(LIVE_API_TIMEOUT))
+        BoltzApiClientV2::new(base_url.to_string(), Some(LIVE_API_TIMEOUT)).unwrap()
     }
 
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]

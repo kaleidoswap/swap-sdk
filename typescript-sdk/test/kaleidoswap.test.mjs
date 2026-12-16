@@ -603,6 +603,17 @@ test("FileStore: concurrent writes of one record never leave a torn file", async
   }
 });
 
+test("MemoryStore: create keeps the first record", () => {
+  const store = new MemoryStore();
+  const first = seededRecord();
+  const second = { ...first, rawStatus: "replacement" };
+  assert.equal(store.create(first), true);
+  assert.equal(store.create(second), false);
+  assert.equal(store.get(first.id).rawStatus, first.rawStatus);
+  store.put(second);
+  assert.equal(store.get(first.id).rawStatus, "replacement");
+});
+
 test("start: an index that is not a safe integer is refused, not rounded", async (t) => {
   stubMaker(t);
   const store = new MemoryStore();
@@ -721,6 +732,14 @@ test("FileStore: records round-trip as JSON and the index never repeats", async 
         destination: "tex1q50rtrmj2f8vl9tem8qpfw36ylw5jg9j24kmnvl",
       },
     };
+    const creations = await Promise.all(
+      Array.from({ length: 8 }, (_, rawStatus) =>
+        new FileStore(dir).create({ ...record, rawStatus: String(rawStatus) }),
+      ),
+    );
+    assert.equal(creations.filter(Boolean).length, 1);
+    assert.match((await store.get("x")).rawStatus, /^[0-7]$/);
+    assert.equal(await store.create(record), false);
     await store.put(record);
     assert.deepEqual(await store.get("x"), record);
     assert.deepEqual(await store.list(), [record]);

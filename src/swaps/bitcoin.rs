@@ -2443,6 +2443,7 @@ mod tests {
             "http://127.0.0.1:9".to_string(),
             Some(std::time::Duration::from_secs(1)),
         )
+        .unwrap()
     }
 
     #[macros::async_test_all]

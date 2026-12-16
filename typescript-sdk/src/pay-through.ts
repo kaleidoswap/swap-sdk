@@ -1,5 +1,5 @@
 /** Maker pay-through: a Lightning hold invoice funds a direct address payout.
- * The address leg is operator-trusted and has no hash lock. */
+ * The maker settles first. The address leg is operator-trusted and has no hash lock. */
 
 import {
   type MakerAttribution,
@@ -476,7 +476,7 @@ export class PayThroughClient {
   }
 
   /** Poll by swap ID. The maker reports transaction.mempool after broadcast
-   * and invoice.settled after settling the Lightning hold. */
+   * and invoice.settled after recording the payout. The hold settles earlier. */
   async status(
     id: string,
     options: PayThroughCallOptions = {},

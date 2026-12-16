@@ -558,6 +558,10 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
+    if lib.uniffi_kaleidoswap_checksum_method_filestore_create() != 2661:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
     if lib.uniffi_kaleidoswap_checksum_method_filestore_get() != 24863:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
@@ -603,6 +607,10 @@ def _uniffi_check_api_checksums(lib):
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
     if lib.uniffi_kaleidoswap_checksum_method_keypair_secret() != 26120:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if lib.uniffi_kaleidoswap_checksum_method_memorystore_create() != 2439:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -1025,15 +1033,19 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapstore_put() != 48112:
+    if lib.uniffi_kaleidoswap_checksum_method_swapstore_create() != 56946:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapstore_list() != 59405:
+    if lib.uniffi_kaleidoswap_checksum_method_swapstore_put() != 4341:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapstore_next_index() != 28515:
+    if lib.uniffi_kaleidoswap_checksum_method_swapstore_list() != 4518:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if lib.uniffi_kaleidoswap_checksum_method_swapstore_next_index() != 24784:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -1119,7 +1131,7 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_constructor_swapclient_new() != 32619:
+    if lib.uniffi_kaleidoswap_checksum_constructor_swapclient_new() != 27296:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -1423,16 +1435,24 @@ _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD1 = ctypes.CFUNCTYPE(
     ctypes.c_uint64,
     _UniffiRustBuffer,
     _UniffiRustBuffer,
-    ctypes.c_void_p,
+    ctypes.POINTER(ctypes.c_int8),
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD2 = ctypes.CFUNCTYPE(
     None,
     ctypes.c_uint64,
-    ctypes.POINTER(_UniffiRustBuffer),
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.c_void_p,
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD3 = ctypes.CFUNCTYPE(
+    None,
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustBuffer),
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD4 = ctypes.CFUNCTYPE(
     None,
     ctypes.c_uint64,
     ctypes.POINTER(ctypes.c_uint64),
@@ -1461,9 +1481,10 @@ class _UniffiVTableCallbackInterfaceSwapSigner(ctypes.Structure):
 class _UniffiVTableCallbackInterfaceSwapStore(ctypes.Structure):
     _fields_ = [
         ("get", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD0),
-        ("put", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD1),
-        ("list", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD2),
-        ("next_index", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD3),
+        ("create", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD1),
+        ("put", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD2),
+        ("list", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD3),
+        ("next_index", _UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD4),
         ("uniffi_free", _UNIFFI_CALLBACK_INTERFACE_FREE),
     ]
 
@@ -1554,6 +1575,13 @@ _UniffiLib.uniffi_kaleidoswap_fn_constructor_filestore_new.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_kaleidoswap_fn_constructor_filestore_new.restype = ctypes.c_void_p
+_UniffiLib.uniffi_kaleidoswap_fn_method_filestore_create.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_filestore_create.restype = ctypes.c_int8
 _UniffiLib.uniffi_kaleidoswap_fn_method_filestore_get.argtypes = (
     ctypes.c_void_p,
     _UniffiRustBuffer,
@@ -1667,6 +1695,13 @@ _UniffiLib.uniffi_kaleidoswap_fn_constructor_memorystore_new.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_kaleidoswap_fn_constructor_memorystore_new.restype = ctypes.c_void_p
+_UniffiLib.uniffi_kaleidoswap_fn_method_memorystore_create.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_memorystore_create.restype = ctypes.c_int8
 _UniffiLib.uniffi_kaleidoswap_fn_method_memorystore_get.argtypes = (
     ctypes.c_void_p,
     _UniffiRustBuffer,
@@ -2518,6 +2553,13 @@ _UniffiLib.uniffi_kaleidoswap_fn_method_swapstore_get.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapstore_get.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapstore_create.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapstore_create.restype = ctypes.c_int8
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapstore_put.argtypes = (
     ctypes.c_void_p,
     _UniffiRustBuffer,
@@ -2880,6 +2922,8 @@ _UniffiLib.uniffi_kaleidoswap_checksum_method_chainclient_liquid_tip_height.argt
 _UniffiLib.uniffi_kaleidoswap_checksum_method_chainclient_liquid_tip_height.restype = (
     ctypes.c_uint16
 )
+_UniffiLib.uniffi_kaleidoswap_checksum_method_filestore_create.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_filestore_create.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_filestore_get.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_filestore_get.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_filestore_list.argtypes = ()
@@ -2916,6 +2960,10 @@ _UniffiLib.uniffi_kaleidoswap_checksum_method_keypair_public.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_keypair_public.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_keypair_secret.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_keypair_secret.restype = ctypes.c_uint16
+_UniffiLib.uniffi_kaleidoswap_checksum_method_memorystore_create.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_memorystore_create.restype = (
+    ctypes.c_uint16
+)
 _UniffiLib.uniffi_kaleidoswap_checksum_method_memorystore_get.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_memorystore_get.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_memorystore_list.argtypes = ()
@@ -3216,6 +3264,8 @@ _UniffiLib.uniffi_kaleidoswap_checksum_method_swapsigner_musig_partial_sign.rest
 )
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapstore_get.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapstore_get.restype = ctypes.c_uint16
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapstore_create.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapstore_create.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapstore_put.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapstore_put.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapstore_list.argtypes = ()
@@ -10896,8 +10946,8 @@ class _UniffiConverterTypeSwapPayoutStatus(_UniffiConverterRustBuffer):
 class SwapRecord:
     """
     The persisted record's fields worth showing. The record itself, which carries
-    the maker's per-swap credential, reaches a store only through
-    `SwapStore::put`, never through this type.
+    the maker's per-swap credential, reaches a store only through its
+    persistence callbacks, never through this type.
     """
 
     id: "str"
@@ -15995,6 +16045,13 @@ class SwapStoreProtocol(typing.Protocol):
     def get(self, id: "str"):
         raise NotImplementedError
 
+    def create(self, id: "str", record_json: "str"):
+        """
+        Atomically insert an absent ID. An existing record must be left intact.
+        """
+
+        raise NotImplementedError
+
     def put(self, id: "str", record_json: "str"):
         raise NotImplementedError
 
@@ -16026,6 +16083,13 @@ class SwapStore:
     """
 
     def get(self, id: "str"):
+        raise NotImplementedError
+
+    def create(self, id: "str", record_json: "str"):
+        """
+        Atomically insert an absent ID. An existing record must be left intact.
+        """
+
         raise NotImplementedError
 
     def put(self, id: "str", record_json: "str"):
@@ -16088,6 +16152,25 @@ class SwapStoreImpl:
                 _UniffiLib.uniffi_kaleidoswap_fn_method_swapstore_get,
                 self._uniffi_clone_pointer(),
                 _UniffiConverterString.lower(id),
+            )
+        )
+
+    def create(self, id: "str", record_json: "str") -> "bool":
+        """
+        Atomically insert an absent ID. An existing record must be left intact.
+        """
+
+        _UniffiConverterString.check_lower(id)
+
+        _UniffiConverterString.check_lower(record_json)
+
+        return _UniffiConverterBool.lift(
+            _uniffi_rust_call_with_error(
+                _UniffiConverterTypeError,
+                _UniffiLib.uniffi_kaleidoswap_fn_method_swapstore_create,
+                self._uniffi_clone_pointer(),
+                _UniffiConverterString.lower(id),
+                _UniffiConverterString.lower(record_json),
             )
         )
 
@@ -16161,6 +16244,35 @@ class _UniffiTraitImplSwapStore:
         )
 
     @_UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD1
+    def create(
+        uniffi_handle,
+        id,
+        record_json,
+        uniffi_out_return,
+        uniffi_call_status_ptr,
+    ):
+        uniffi_obj = _UniffiConverterTypeSwapStore._handle_map.get(uniffi_handle)
+
+        def make_call():
+            args = (
+                _UniffiConverterString.lift(id),
+                _UniffiConverterString.lift(record_json),
+            )
+            method = uniffi_obj.create
+            return method(*args)
+
+        def write_return_value(v):
+            uniffi_out_return[0] = _UniffiConverterBool.lower(v)
+
+        _uniffi_trait_interface_call_with_error(
+            uniffi_call_status_ptr.contents,
+            make_call,
+            write_return_value,
+            Error,
+            _UniffiConverterTypeError.lower,
+        )
+
+    @_UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD2
     def put(
         uniffi_handle,
         id,
@@ -16187,7 +16299,7 @@ class _UniffiTraitImplSwapStore:
             _UniffiConverterTypeError.lower,
         )
 
-    @_UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD2
+    @_UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD3
     def list(
         uniffi_handle,
         uniffi_out_return,
@@ -16211,7 +16323,7 @@ class _UniffiTraitImplSwapStore:
             _UniffiConverterTypeError.lower,
         )
 
-    @_UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD3
+    @_UNIFFI_CALLBACK_INTERFACE_SWAP_STORE_METHOD4
     def next_index(
         uniffi_handle,
         uniffi_out_return,
@@ -16241,7 +16353,7 @@ class _UniffiTraitImplSwapStore:
 
     # Generate the FFI VTable.  This has a field for each callback interface method.
     _uniffi_vtable = _UniffiVTableCallbackInterfaceSwapStore(
-        get, put, list, next_index, _uniffi_free
+        get, create, put, list, next_index, _uniffi_free
     )
     # Send Rust a pointer to the VTable.  Note: this means we need to keep the struct alive forever,
     # or else bad things will happen when Rust tries to access it.
@@ -16568,6 +16680,9 @@ class FileStoreProtocol(typing.Protocol):
     file for the counter. Single-process.
     """
 
+    def create(self, id: "str", record_json: "str"):
+        raise NotImplementedError
+
     def get(self, id: "str"):
         raise NotImplementedError
 
@@ -16623,6 +16738,21 @@ class FileStore(
         inst = cls.__new__(cls)
         inst._pointer = pointer
         return inst
+
+    def create(self, id: "str", record_json: "str") -> "bool":
+        _UniffiConverterString.check_lower(id)
+
+        _UniffiConverterString.check_lower(record_json)
+
+        return _UniffiConverterBool.lift(
+            _uniffi_rust_call_with_error(
+                _UniffiConverterTypeError,
+                _UniffiLib.uniffi_kaleidoswap_fn_method_filestore_create,
+                self._uniffi_clone_pointer(),
+                _UniffiConverterString.lower(id),
+                _UniffiConverterString.lower(record_json),
+            )
+        )
 
     def get(self, id: "str") -> "typing.Optional[str]":
         _UniffiConverterString.check_lower(id)
@@ -17011,6 +17141,9 @@ class MemoryStoreProtocol(typing.Protocol):
     Nothing survives the process.
     """
 
+    def create(self, id: "str", record_json: "str"):
+        raise NotImplementedError
+
     def get(self, id: "str"):
         raise NotImplementedError
 
@@ -17066,6 +17199,21 @@ class MemoryStore(
         inst = cls.__new__(cls)
         inst._pointer = pointer
         return inst
+
+    def create(self, id: "str", record_json: "str") -> "bool":
+        _UniffiConverterString.check_lower(id)
+
+        _UniffiConverterString.check_lower(record_json)
+
+        return _UniffiConverterBool.lift(
+            _uniffi_rust_call_with_error(
+                _UniffiConverterTypeError,
+                _UniffiLib.uniffi_kaleidoswap_fn_method_memorystore_create,
+                self._uniffi_clone_pointer(),
+                _UniffiConverterString.lower(id),
+                _UniffiConverterString.lower(record_json),
+            )
+        )
 
     def get(self, id: "str") -> "typing.Optional[str]":
         _UniffiConverterString.check_lower(id)
@@ -18472,11 +18620,17 @@ class SwapClient:
     _pointer: ctypes.c_void_p
 
     def __init__(self, base_url: "str", timeout: "typing.Optional[int]"):
+        """
+        Build a client for an HTTPS maker, or a loopback HTTP development
+        endpoint.
+        """
+
         _UniffiConverterString.check_lower(base_url)
 
         _UniffiConverterOptionalUInt64.check_lower(timeout)
 
-        self._pointer = _uniffi_rust_call(
+        self._pointer = _uniffi_rust_call_with_error(
+            _UniffiConverterTypeError,
             _UniffiLib.uniffi_kaleidoswap_fn_constructor_swapclient_new,
             _UniffiConverterString.lower(base_url),
             _UniffiConverterOptionalUInt64.lower(timeout),

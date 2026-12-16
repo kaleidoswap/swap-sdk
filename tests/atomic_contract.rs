@@ -144,7 +144,7 @@ async fn a_real_atomic_swap_replays_through_the_client() {
             body(&capture, "complete"),
             body(&capture, "status"),
         ]);
-        let client = BoltzApiClientV2::new(base_url, None);
+        let client = BoltzApiClientV2::new(base_url, None).unwrap();
 
         let quote = client
             .atomic_quote(&ask(&capture), &expect(&capture), now(&capture))
@@ -267,7 +267,7 @@ async fn a_real_proposal_for_another_request_is_refused() {
         let outpoint = &mut answer["proposal"]["request"]["taker_inputs"][0]["outpoint"]["vout"];
         *outpoint = (outpoint.as_u64().unwrap() + 1).into();
         let (base_url, _maker) = replay(vec![answer.to_string()]);
-        let client = BoltzApiClientV2::new(base_url, None);
+        let client = BoltzApiClientV2::new(base_url, None).unwrap();
         let id = json(&capture, "quote")["id"].as_str().unwrap().to_owned();
         let request = json(&capture, "requestSent")["request"].clone();
         let result = client
@@ -303,7 +303,7 @@ async fn a_real_proposal_spending_another_of_the_takers_coins_is_refused() {
         let stolen = outpoints(&answer["proposal"]["maker_inputs"])[0].clone();
         taker.push(stolen.clone());
         let (base_url, _maker) = replay(vec![answer.to_string()]);
-        let client = BoltzApiClientV2::new(base_url, None);
+        let client = BoltzApiClientV2::new(base_url, None).unwrap();
         let id = json(&capture, "quote")["id"].as_str().unwrap().to_owned();
         let error = client
             .atomic_request(&id, &request, &taker)

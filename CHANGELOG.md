@@ -11,6 +11,18 @@ All notable changes to this project will be documented in this file.
   replacing yanked releases in `Cargo.lock`.
 - `examples/rgb-regtest` builds again: its reverse create sets the
   `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0.
+- Maker constructors now return errors for invalid endpoints. They require
+  HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
+  Reconnects use capped, jittered backoff.
+- Swap creation uses the pair terms retained by that client. Lightning send
+  quotes are checked against the requested invoice and amount.
+- Finalizing a prepared Liquid claim is asynchronous and rechecks the chain
+  before consuming the prepared claim.
+- Custom swap stores must implement atomic create-if-absent. Restoration
+  checks the configured maker and network. Recovery proofs now use the v2
+  transcript with the canonical maker API base and require a compatible maker.
+- LNURL and maker HTTP responses are read incrementally with protocol-specific
+  size limits on native and browser targets.
 - The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
   maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
   which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its

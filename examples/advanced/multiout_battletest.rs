@@ -139,7 +139,7 @@ async fn main() {
                 inner: keys.public_key(),
             };
 
-            let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None);
+            let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None).unwrap();
             let resp = api
                 .post_reverse_req(CreateReverseRequest {
                     from: "BTC".to_string(),
@@ -229,7 +229,7 @@ async fn main() {
                 inner: refund_keys.public_key(),
             };
 
-            let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None);
+            let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None).unwrap();
             let resp = api
                 .post_chain_req(CreateChainRequest {
                     from: from_str.clone(),
@@ -313,7 +313,7 @@ async fn main() {
                 compressed: true,
                 inner: refund_keys.public_key(),
             };
-            let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None);
+            let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None).unwrap();
             let client = chain_client(from);
             let lockup_script = SwapScript::chain_from_swap_resp(
                 from,
@@ -365,7 +365,7 @@ async fn wait_and_claim_chain(state: ChainState) {
         inner: refund_keys.public_key(),
     };
 
-    let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None);
+    let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None).unwrap();
     let client = match (from, to) {
         (Chain::Liquid(l), Chain::Bitcoin(b)) | (Chain::Bitcoin(b), Chain::Liquid(l)) => {
             ChainClient::new()
@@ -494,7 +494,7 @@ async fn wait_and_claim(state: State) {
         inner: keys.public_key(),
     };
 
-    let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None);
+    let api = BoltzApiClientV2::new(BOLTZ_MAINNET_URL_V2.to_string(), None).unwrap();
     let client = chain_client(chain);
     let swap_script =
         SwapScript::reverse_from_swap_resp(chain, &state.swap_response, claim_public_key).unwrap();

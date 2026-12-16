@@ -1,4 +1,5 @@
 use crate::error::Error;
+use crate::util::response_body;
 use bitcoin::hashes::Hash;
 use lightning_invoice::Bolt11Invoice;
 use lnurl::lightning_address::LightningAddress;
@@ -6,6 +7,11 @@ use lnurl::withdraw::WithdrawalResponse;
 use lnurl::{lnurl::LnUrl, LnUrlResponse};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
+
+/// LNURL replies are small JSON documents containing metadata, callbacks or
+/// one invoice. Leave ample room for metadata while keeping transport memory
+/// independent of the remote response size.
+const LNURL_RESPONSE_BODY_LIMIT: usize = 64 * 1024;
 
 /// Keep a genuine transport failure typed as [`Error::HTTP`], so the cause
 /// under it survives, and do not claim the label for the rest.
@@ -279,7 +285,7 @@ impl LnurlHttp {
         if !status.is_success() {
             return Err(Error::HTTPStatusNotSuccess(status, serde_json::Value::Null));
         }
-        Ok(response.text().await?)
+        response_body::reqwest_text(response, LNURL_RESPONSE_BODY_LIMIT, "LNURL").await
     }
 
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -332,11 +338,7 @@ impl LnurlHttp {
                 serde_json::Value::Null,
             ));
         }
-        JsFuture::from(response.text().map_err(failure)?)
-            .await
-            .map_err(failure)?
-            .as_string()
-            .ok_or_else(|| Error::Protocol("LNURL body is not text".into()))
+        response_body::browser_text(&response, LNURL_RESPONSE_BODY_LIMIT, "LNURL", failure).await
     }
 }
 

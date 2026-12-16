@@ -132,7 +132,7 @@ describe("L-USDT", { skip }, () => {
     assert.equal(template.amount, BigInt(response.onchainAmount));
 
     // Without L-BTC for the fee the SDK refuses to finalize.
-    assert.throws(
+    await assert.rejects(
       () =>
         prepared.finalizeClaim(
           {
@@ -150,7 +150,7 @@ describe("L-USDT", { skip }, () => {
       /fee|policy/i,
     );
 
-    const claim = prepared.finalizeClaim(
+    const claim = await prepared.finalizeClaim(
       await fund(prepared),
       key.secretKey,
       preimage.preimage,
@@ -344,7 +344,7 @@ describe("L-USDT", { skip }, () => {
       prepared.template().amount,
       BigInt(response.claimDetails.amount),
     );
-    const claim = prepared.finalizeClaim(
+    const claim = await prepared.finalizeClaim(
       await fund(prepared),
       claimKey.secretKey,
       preimage.preimage,

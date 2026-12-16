@@ -502,9 +502,8 @@ impl KaleidoMakerClient {
             api_key,
             timeout,
         } = options;
-        Self::validate_maker_url(&maker_url)?;
         Ok(Self {
-            inner: BoltzApiClientV2::new(maker_url, timeout).with_api_key(api_key.clone()),
+            inner: BoltzApiClientV2::new(maker_url, timeout)?.with_api_key(api_key.clone()),
             api_key,
         })
     }
@@ -546,65 +545,16 @@ impl KaleidoMakerClient {
             api_key,
             timeout,
         } = options;
-        Self::validate_maker_url(&maker_url)?;
         // No `redirect` on the wasm builder to call: `fetch` owns redirects and
         // exposes no policy, which is why the after-the-fact check exists.
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         let http_client = http_client.redirect(reqwest::redirect::Policy::none());
         let http_client = http_client.build()?;
         Ok(Self {
-            inner: BoltzApiClientV2::with_client(maker_url, http_client, timeout)
+            inner: BoltzApiClientV2::with_client(maker_url, http_client, timeout)?
                 .with_api_key(api_key.clone()),
             api_key,
         })
-    }
-
-    /// Reject a maker URL a key must not be sent to.
-    ///
-    /// `https`, or `http` to a loopback host. The key is public, so this is
-    /// not about secrecy: over plain HTTP anything on the path can strip or
-    /// replace it, and the swap is priced and attributed for somebody else or
-    /// for nobody with no sign of it on either end. Loopback is exempt because
-    /// that is the regtest harness, where the "network" is a socket on the same
-    /// machine.
-    ///
-    /// A URL carrying userinfo is refused too, and that one is not about
-    /// eavesdropping. `reqwest` turns `https://user:pw@host/v2` into an
-    /// `Authorization: Basic …` header of its own, and `RequestBuilder::header`
-    /// *appends* — so the request would go out with two `Authorization` headers
-    /// and the maker, reading the first, would never see the key. In the maker's
-    /// optional mode that is a swap silently recorded as anonymous, which is the
-    /// one failure this whole feature is supposed to make impossible; in its
-    /// required mode it is a `401` with nothing in it to diagnose. Nothing
-    /// legitimate needs credentials in the URL, so this fails loudly instead.
-    fn validate_maker_url(maker_url: &str) -> Result<(), Error> {
-        let url = reqwest::Url::parse(maker_url)?;
-        let Some(host) = url.host_str() else {
-            return Err(Error::Protocol(format!(
-                "maker URL {maker_url} names no host — the partner key is \
-                 bound to one origin and there is nothing here to bind it to"
-            )));
-        };
-        if !url.username().is_empty() || url.password().is_some() {
-            return Err(Error::Protocol(format!(
-                "maker URL for {host} carries a username or password — those become \
-                 an Authorization header of their own, which would displace the \
-                 partner key and leave the swap unattributed. Put the \
-                 credentials in your own reqwest client instead"
-            )));
-        }
-        match url.scheme() {
-            "https" => Ok(()),
-            "http" if is_loopback(host) => Ok(()),
-            "http" => Err(Error::Protocol(format!(
-                "refusing to send a partner key to {maker_url} over plain HTTP — \
-                 anything on the path could strip or replace it. Use https, or the \
-                 unattributed BoltzApiClientV2"
-            ))),
-            scheme => Err(Error::Protocol(format!(
-                "maker URL {maker_url} is {scheme}, and the SDK speaks http(s)"
-            ))),
-        }
     }
 
     /// The environment the configured key is scoped to.
@@ -644,22 +594,6 @@ impl Deref for KaleidoMakerClient {
 
     fn deref(&self) -> &Self::Target {
         &self.inner
-    }
-}
-
-/// Whether a host is this machine.
-///
-/// Textual rather than resolved: a name that resolves to a loopback address
-/// today can resolve elsewhere tomorrow, and the question being asked is whether
-/// the plain-HTTP exemption applies, not where the packet ends up.
-fn is_loopback(host: &str) -> bool {
-    if host.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    match host.trim_start_matches('[').trim_end_matches(']').parse() {
-        Ok(std::net::IpAddr::V4(v4)) => v4.is_loopback(),
-        Ok(std::net::IpAddr::V6(v6)) => v6.is_loopback(),
-        Err(_) => false,
     }
 }
 
@@ -882,13 +816,9 @@ mod tests {
             assert!(!format!("{err:?}").contains("hunter2"), "{err:?}");
         }
 
-        // ...and the generic client is unaffected: it carries no credential, so
-        // a plain-HTTP maker is the caller's business.
-        assert!(
-            BoltzApiClientV2::new("http://maker.example.com/v2".to_string(), None)
-                .api_key()
-                .is_none()
-        );
+        // The same transport policy belongs to the generic client because a
+        // later request can carry per-swap authorization even without a key.
+        assert!(BoltzApiClientV2::new("http://maker.example.com/v2".to_string(), None).is_err());
     }
 
     /// `with_client_builder` must apply exactly the same URL policy as `new`.

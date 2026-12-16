@@ -29,9 +29,9 @@ use crate::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions, Make
 use crate::network::esplora::{EsploraBitcoinClient, EsploraLiquidClient, DEFAULT_SIGNET_NODE};
 use crate::network::{BitcoinChain, Chain as ChainKind, Currency, LiquidChain, Network};
 use crate::swaps::boltz::{
-    partner_fee_part, BoltzApiClientV2, CreateReverseRequest, CreateReverseResponse,
-    CreateSubmarineRequest, CreateSubmarineResponse, GetReversePairsResponse,
-    GetSubmarinePairsResponse, PairMinerFees, ReversePair, SubmarinePair,
+    partner_fee_part, recovery_identity, BoltzApiClientV2, CreateReverseRequest,
+    CreateReverseResponse, CreateSubmarineRequest, CreateSubmarineResponse,
+    GetReversePairsResponse, GetSubmarinePairsResponse, PairMinerFees, ReversePair, SubmarinePair,
 };
 use crate::swaps::fees::{BTC_TX_SIZES, LIQUID_TX_SIZES};
 pub use crate::swaps::signing::MusigSession;
@@ -753,6 +753,10 @@ fn checked_bip21(from: &Asset, network: Network, r: &CreateSubmarineResponse) ->
 #[macros::async_trait]
 pub trait SwapStore: Send + Sync {
     async fn get(&self, id: &str) -> Result<Option<SwapRecord>, SwapError>;
+    /// Stores a new record exactly once. Returns `false` without changing the
+    /// existing record when its id is already present. The check and write
+    /// must be one atomic operation for every caller sharing the store.
+    async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError>;
     async fn put(&self, record: &SwapRecord) -> Result<(), SwapError>;
     async fn list(&self) -> Result<Vec<SwapRecord>, SwapError>;
     /// Hands out the next BIP85 child index, exactly once. An index reused is
@@ -1053,6 +1057,17 @@ impl SwapStore for MemoryStore {
     async fn get(&self, id: &str) -> Result<Option<SwapRecord>, SwapError> {
         Ok(self.inner.lock().unwrap().0.get(id).cloned())
     }
+    async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError> {
+        use std::collections::btree_map::Entry;
+
+        match self.inner.lock().unwrap().0.entry(record.id.clone()) {
+            Entry::Vacant(entry) => {
+                entry.insert(record.clone());
+                Ok(true)
+            }
+            Entry::Occupied(_) => Ok(false),
+        }
+    }
     async fn put(&self, record: &SwapRecord) -> Result<(), SwapError> {
         self.inner
             .lock()
@@ -1074,15 +1089,19 @@ impl SwapStore for MemoryStore {
 
 /// A [`SwapStore`] over a directory: one JSON file per swap plus `index`
 /// for the BIP85 counter, and a `taken-<n>` marker per index handed out.
-/// Writes go through a rename so a crash mid-write leaves the previous file,
-/// never a torn one; files are owner-readable only because records carry
-/// `swap_auth`. An index is handed out by creating its marker exclusively,
-/// so instances and processes sharing the directory never get the same one.
+/// A new record links a complete staged file only if its name is absent;
+/// updates go through a rename so a crash mid-write leaves the previous file,
+/// never a torn one. Files are owner-readable only because records carry
+/// `swap_auth`. An index is handed out by creating its marker exclusively, so
+/// instances and processes sharing the directory never get the same one.
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub struct FileStore {
     dir: std::path::PathBuf,
     index_lock: std::sync::Mutex<()>,
 }
+
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+static STORE_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 impl FileStore {
@@ -1117,8 +1136,7 @@ impl FileStore {
         let target = self.file(name)?;
         // Unique per call and created exclusively, so two writes of one record
         // never share a temporary file.
-        static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let seq = STORE_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = self
             .dir
             .join(format!("{name}.{}.{seq}.tmp", std::process::id()));
@@ -1133,6 +1151,49 @@ impl FileStore {
         f.write_all(body.as_bytes()).map_err(Self::store_err)?;
         f.sync_all().map_err(Self::store_err)?;
         std::fs::rename(&tmp, &target).map_err(Self::store_err)
+    }
+
+    /// Links a complete staged file into place only when `name` is absent.
+    fn write_new(&self, name: &str, body: &str) -> Result<bool, SwapError> {
+        use std::io::Write;
+
+        std::fs::create_dir_all(&self.dir).map_err(Self::store_err)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let target = self.file(name)?;
+        let seq = STORE_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = self
+            .dir
+            .join(format!("{name}.{}.{seq}.tmp", std::process::id()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp).map_err(Self::store_err)?;
+        if let Err(error) = file
+            .write_all(body.as_bytes())
+            .and_then(|_| file.sync_all())
+        {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(Self::store_err(error));
+        }
+        drop(file);
+
+        let result = match std::fs::hard_link(&tmp, &target) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(Self::store_err(error)),
+        };
+        // The target, when created, is the same fully synced inode. Failure to
+        // remove its staging name does not change the create result.
+        let _ = std::fs::remove_file(&tmp);
+        result
     }
 
     fn read(&self, name: &str) -> Result<Option<String>, SwapError> {
@@ -1174,6 +1235,10 @@ impl SwapStore for FileStore {
                 .map_err(Self::store_err),
             None => Ok(None),
         }
+    }
+    async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError> {
+        let body = serde_json::to_string_pretty(record).map_err(Self::store_err)?;
+        self.write_new(&format!("{}.json", record.id), &body)
     }
     async fn put(&self, record: &SwapRecord) -> Result<(), SwapError> {
         let body = serde_json::to_string_pretty(record).map_err(Self::store_err)?;
@@ -1222,7 +1287,8 @@ pub struct KaleidoSwapOptions {
     pub network: Network,
     pub store: Arc<dyn SwapStore>,
     pub signer: Arc<dyn SwapSigner>,
-    /// The maker's `/v2` base URL. Defaults per network exactly as
+    /// The maker's `/v2` base URL. Must use HTTPS, except for a loopback HTTP
+    /// development endpoint. Defaults per network exactly as
     /// [`BoltzApiClientV2::default`] does.
     pub maker_url: Option<String>,
     /// The partner's `kld_` key, a public identifier to build into the app.
@@ -1464,6 +1530,39 @@ impl Env {
         let lock = Arc::new(AsyncMutex::new(()));
         locks.insert(id.to_string(), Arc::downgrade(&lock));
         lock
+    }
+
+    /// Confines stored records to the maker origin and network this instance
+    /// can safely query and settle on.
+    fn validate_record(
+        &self,
+        record: &SwapRecord,
+        expected_id: Option<&str>,
+    ) -> Result<(), SwapError> {
+        if let Some(expected_id) = expected_id {
+            if expected_id != record.id {
+                return Err(SwapError::for_swap(
+                    SwapErrorCode::StoreFailed,
+                    "the store returned a record under a different id",
+                    expected_id,
+                ));
+            }
+        }
+        let same_maker = match (
+            recovery_identity(&record.maker_url),
+            recovery_identity(&self.maker_url),
+        ) {
+            (Some(stored), Some(configured)) => stored == configured,
+            _ => false,
+        };
+        if record.network != self.network || !same_maker {
+            return Err(SwapError::for_swap(
+                SwapErrorCode::StoreFailed,
+                "the stored swap belongs to a different maker origin or network",
+                &record.id,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -2301,6 +2400,7 @@ impl Swap {
         let Some(stored) = self.env.store.get(&id).await? else {
             return Ok(());
         };
+        self.env.validate_record(&stored, Some(&id))?;
         let mut current = self.current.lock().unwrap();
         if stored.phase != current.phase {
             self.transitions.lock().unwrap().push(stored.phase);
@@ -2970,7 +3070,8 @@ impl KaleidoSwap {
             })
             .map_err(|e| SwapError::from_core(e, None))?
             .into_inner(),
-            None => BoltzApiClientV2::new(base_url, Some(timeout)),
+            None => BoltzApiClientV2::new(base_url, Some(timeout))
+                .map_err(|e| SwapError::from_core(e, None))?,
         };
         let maker_url = api.base_url().to_string();
         let defaults = default_chain_urls(network);
@@ -3583,9 +3684,25 @@ impl KaleidoSwap {
         }
 
         // swap_auth rides in the response, issued once. This write is the one
-        // that keeps it.
+        // that keeps it, and it never replaces an existing record.
+        let created = self
+            .env
+            .store
+            .create(&record)
+            .await
+            .map_err(|e| SwapError {
+                code: SwapErrorCode::StoreFailed,
+                message: format!("could not persist swap {}: {}", record.id, e.message),
+                swap_id: Some(record.id.clone()),
+            })?;
+        if !created {
+            return Err(SwapError::for_swap(
+                SwapErrorCode::MakerRejected,
+                "the maker returned a swap id already present in the store",
+                &record.id,
+            ));
+        }
         let swap = Swap::new(self.env.clone(), record);
-        swap.persist(|_| {}).await?;
         swap.persist(|r| r.phase = SwapPhase::AwaitingFunding)
             .await?;
         Ok(swap)
@@ -3618,7 +3735,10 @@ impl KaleidoSwap {
     /// A swap this instance or an earlier one started, by id.
     pub async fn swap(&self, id: &str) -> Result<Swap, SwapError> {
         match self.env.store.get(id).await? {
-            Some(record) => Ok(Swap::new(self.env.clone(), record)),
+            Some(record) => {
+                self.env.validate_record(&record, Some(id))?;
+                Ok(Swap::new(self.env.clone(), record))
+            }
             None => Err(SwapError::for_swap(
                 SwapErrorCode::SwapNotFound,
                 format!("no swap {id} in the store"),
@@ -3645,6 +3765,10 @@ impl KaleidoSwap {
                 continue;
             }
             let id = record.id.clone();
+            if let Err(error) = self.env.validate_record(&record, Some(&id)) {
+                report.errors.push(ResumeFailure { id, error });
+                continue;
+            }
             let swap = Swap::new(self.env.clone(), record);
             let after = match swap.tick().await {
                 Ok(after) => after,
@@ -4951,6 +5075,89 @@ mod tests {
         assert_eq!(err.code, SwapErrorCode::QuoteExpired);
     }
 
+    #[macros::async_test_all]
+    async fn start_keeps_the_first_record_for_an_existing_id() {
+        let h = harness();
+        let first = started_reverse(&h).await.record();
+        let q = reverse_quote(&h).await;
+        let err = h
+            .kaleido
+            .start(
+                &q,
+                StartOptions {
+                    destination: Some("tex1q50rtrmj2f8vl9tem8qpfw36ylw5jg9j24kmnvl".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, SwapErrorCode::MakerRejected);
+        let stored = h.store.get("rev-1").await.unwrap().unwrap();
+        assert_eq!(
+            serde_json::to_value(stored).unwrap(),
+            serde_json::to_value(first).unwrap()
+        );
+    }
+
+    #[macros::async_test_all]
+    async fn concurrent_starts_create_one_record() {
+        let h = harness();
+        let q = reverse_quote(&h).await;
+        let destination = || StartOptions {
+            destination: Some("tex1q50rtrmj2f8vl9tem8qpfw36ylw5jg9j24kmnvl".into()),
+            ..Default::default()
+        };
+        let (first, second) = futures_util::future::join(
+            h.kaleido.start(&q, destination()),
+            h.kaleido.start(&q, destination()),
+        )
+        .await;
+        assert_eq!(first.is_ok() as u8 + second.is_ok() as u8, 1);
+        let refused = first.err().or_else(|| second.err()).unwrap();
+        assert_eq!(refused.code, SwapErrorCode::MakerRejected);
+        let records = h.store.list().await.unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].phase, SwapPhase::AwaitingFunding);
+    }
+
+    #[macros::async_test_all]
+    async fn stored_records_stay_with_their_origin_and_network() {
+        let h = harness();
+        let swap = started_reverse(&h).await;
+        let mut record = swap.record();
+
+        record.maker_url = "https://MAKER.example:443/v2/".into();
+        h.store.put(&record).await.unwrap();
+        h.kaleido.swap("rev-1").await.unwrap();
+        swap.reload().await.unwrap();
+
+        record.maker_url = "https://maker.example/another/base".into();
+        h.store.put(&record).await.unwrap();
+        assert_eq!(
+            swap.reload().await.unwrap_err().code,
+            SwapErrorCode::StoreFailed
+        );
+
+        record.maker_url = "https://other.example/v2".into();
+        h.store.put(&record).await.unwrap();
+        assert_eq!(
+            swap.reload().await.unwrap_err().code,
+            SwapErrorCode::StoreFailed
+        );
+        assert_eq!(
+            h.kaleido.swap("rev-1").await.unwrap_err().code,
+            SwapErrorCode::StoreFailed
+        );
+
+        record.maker_url = "https://maker.example/v2".into();
+        record.network = Network::Regtest;
+        h.store.put(&record).await.unwrap();
+        let report = h.kaleido.resume().await.unwrap();
+        assert_eq!(report.errors.len(), 1);
+        assert_eq!(report.errors[0].error.code, SwapErrorCode::StoreFailed);
+        assert!(report.resumed.is_empty());
+    }
+
     /// The preimage hash each reverse create sent, in order.
     fn created_preimage_hashes(maker: &FakeMaker) -> Vec<String> {
         maker
@@ -5722,7 +5929,9 @@ mod tests {
         );
         assert_eq!(h.flows.refund.lock().unwrap().len(), 1);
 
-        // Anything else still ends the watch.
+        // The fake maker assigns every submarine the same id. Use a fresh
+        // store for this independent terminal error case.
+        let h = harness();
         let other = started_submarine(&h).await;
         h.maker.unknown_ids.lock().unwrap().push(other.id());
         let err = other.watch(|_| {}).await.unwrap_err();
@@ -6561,6 +6770,9 @@ mod tests {
             }
             self.inner.get(id).await
         }
+        async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError> {
+            self.inner.create(record).await
+        }
         async fn put(&self, record: &SwapRecord) -> Result<(), SwapError> {
             self.inner.put(record).await
         }
@@ -6667,7 +6879,7 @@ mod tests {
             ),
         ]);
         let flows = DefaultFlows::new(
-            Arc::new(BoltzApiClientV2::new(base.clone(), None)),
+            Arc::new(BoltzApiClientV2::new(base.clone(), None).unwrap()),
             EsploraBitcoinClient::new(BitcoinChain::BitcoinSignet, &base, 5),
             EsploraLiquidClient::new(LiquidChain::LiquidTestnet, &base, 5),
         );
@@ -6720,7 +6932,7 @@ mod tests {
         let flows_at = |tip: u32| {
             let base = stub_esplora(vec![("/blocks/tip/height".into(), 200, tip.to_string())]);
             DefaultFlows::new(
-                Arc::new(BoltzApiClientV2::new(base.clone(), None)),
+                Arc::new(BoltzApiClientV2::new(base.clone(), None).unwrap()),
                 EsploraBitcoinClient::new(BitcoinChain::BitcoinSignet, &base, 5),
                 EsploraLiquidClient::new(LiquidChain::LiquidTestnet, &base, 5),
             )
@@ -7100,12 +7312,19 @@ mod tests {
             .await
             .unwrap();
         let record = swap.record();
-        store.put(&record).await.unwrap();
+        assert!(store.create(&record).await.unwrap());
+        let mut replacement = record.clone();
+        replacement.raw_status = "replacement".into();
+        assert!(!store.create(&replacement).await.unwrap());
         let back = store.get("rev-1").await.unwrap().unwrap();
         assert_eq!(
             serde_json::to_value(&back).unwrap(),
             serde_json::to_value(&record).unwrap()
         );
+        store.put(&replacement).await.unwrap();
+        let updated = store.get("rev-1").await.unwrap().unwrap();
+        assert_eq!(updated.raw_status, "replacement");
+        store.put(&record).await.unwrap();
         assert_eq!(store.list().await.unwrap().len(), 1);
         assert!(store.get("missing").await.unwrap().is_none());
         for bad in ["../escape", "a/b", ".hidden"] {
@@ -7197,6 +7416,43 @@ mod tests {
         let len = all.len();
         all.dedup();
         assert_eq!(all.len(), len, "an index was handed out twice");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    #[test]
+    fn file_store_instances_create_one_record() {
+        let dir = std::env::temp_dir().join(format!(
+            "kaleidoswap-store-create-shared-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let h = harness();
+        let record = {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            runtime.block_on(started_reverse(&h)).record()
+        };
+        let creators: Vec<_> = (0..8)
+            .map(|_| {
+                let (dir, record) = (dir.clone(), record.clone());
+                std::thread::spawn(move || {
+                    let store = FileStore::new(dir);
+                    tokio::runtime::Builder::new_current_thread()
+                        .build()
+                        .unwrap()
+                        .block_on(store.create(&record))
+                        .unwrap()
+                })
+            })
+            .collect();
+        let created = creators
+            .into_iter()
+            .map(|creator| creator.join().unwrap())
+            .filter(|created| *created)
+            .count();
+        assert_eq!(created, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

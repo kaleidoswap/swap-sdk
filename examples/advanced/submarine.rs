@@ -34,7 +34,7 @@ use common::{
 async fn main() -> Result<()> {
     let (network, _) = network()?;
     let chain = BitcoinChain::from(network);
-    let api = api_client();
+    let api = api_client()?;
     let invoice = required_env("BOLT11_INVOICE")?;
     let refund_address = required_env("REFUND_ADDRESS")?;
     let esplora_url = optional_env("BITCOIN_ESPLORA_URL", "http://localhost:3002");

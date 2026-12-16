@@ -327,7 +327,7 @@ async fn rgb_spends_ignore_address_candidates_and_require_the_pinned_lock() {
     )
     .unwrap()
     .to_string();
-    let api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".into(), None);
+    let api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".into(), None).unwrap();
     for direction in ["submarine", "reverse"] {
         let req = &f["create"][direction]["request"];
         let script = if direction == "submarine" {

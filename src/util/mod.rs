@@ -16,6 +16,7 @@ pub mod invoice;
 pub(crate) mod live_test;
 #[cfg(feature = "lnurl")]
 pub mod lnurl;
+pub(crate) mod response_body;
 pub mod secrets;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

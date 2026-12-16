@@ -42,7 +42,7 @@ const MIN_TIMEOUT_HEADROOM_BLOCKS: u32 = 12;
 async fn main() -> Result<()> {
     let (network, _) = network()?;
     let chain = BitcoinChain::from(network);
-    let api = api_client();
+    let api = api_client()?;
     let amount = optional_u64("INVOICE_AMOUNT_SATS", 50_000)?;
     let esplora_url = optional_env("BITCOIN_ESPLORA_URL", "http://localhost:3002");
 

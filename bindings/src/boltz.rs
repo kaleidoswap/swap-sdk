@@ -77,14 +77,16 @@ pub struct BoltzWsConfig {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl SwapClient {
+    /// Build a client for an HTTPS maker, or a loopback HTTP development
+    /// endpoint.
     #[uniffi::constructor]
-    pub fn new(base_url: &str, timeout: Option<u64>) -> Self {
-        Self {
+    pub fn new(base_url: &str, timeout: Option<u64>) -> Result<Self, Error> {
+        Ok(Self {
             inner: boltz::BoltzApiClientV2::new(
                 base_url.to_string(),
                 timeout.map(Duration::from_secs),
-            ),
-        }
+            )?,
+        })
     }
 
     /// Client pointed at the default **KaleidoSwap maker** for `network`.
@@ -189,7 +191,14 @@ impl SwapClient {
             false,
             swap_request.rgb_contract_id.as_deref(),
         )?;
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self.inner.retained_submarine_pair(
+            &from_currency.to_string(),
+            &to_currency.to_string(),
+            swap_request.pair_hash.as_deref(),
+        )?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context = match LiquidAssetContext::trusted_lusdt_for_swap(
             swap_request.from,
@@ -201,26 +210,10 @@ impl SwapClient {
             Some(trusted) => {
                 let pair_card = self
                     .inner
-                    .get_submarine_pairs()
-                    .await?
-                    .expected_liquid_asset_context(from_currency, to_currency)?;
+                    .get_submarine_pair_asset_context(from_currency, to_currency)
+                    .await?;
                 Some(trusted.cross_check_pair_card(pair_card)?)
             }
-            None => None,
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match swap_request.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_submarine_pairs()
-                .await?
-                .accepted(
-                    &from_currency.to_string(),
-                    &to_currency.to_string(),
-                    Some(hash),
-                )?
-                .cloned(),
             None => None,
         };
         let response = self
@@ -276,7 +269,14 @@ impl SwapClient {
             true,
             swap_request.rgb_contract_id.as_deref(),
         )?;
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self.inner.retained_reverse_pair(
+            &from_currency.to_string(),
+            &to_currency.to_string(),
+            swap_request.pair_hash.as_deref(),
+        )?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context = match LiquidAssetContext::trusted_lusdt_for_swap(
             swap_request.from,
@@ -288,26 +288,10 @@ impl SwapClient {
             Some(trusted) => {
                 let pair_card = self
                     .inner
-                    .get_reverse_pairs()
-                    .await?
-                    .expected_liquid_asset_context(from_currency, to_currency)?;
+                    .get_reverse_pair_asset_context(from_currency, to_currency)
+                    .await?;
                 Some(trusted.cross_check_pair_card(pair_card)?)
             }
-            None => None,
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match swap_request.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_reverse_pairs()
-                .await?
-                .accepted(
-                    &from_currency.to_string(),
-                    &to_currency.to_string(),
-                    Some(hash),
-                )?
-                .cloned(),
             None => None,
         };
         if swap_request.invoice_amount.is_some() == swap_request.onchain_amount.is_some() {
@@ -381,7 +365,14 @@ impl SwapClient {
                 "USDT-RGB chain swaps are unsupported".into(),
             ));
         }
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self.inner.retained_chain_pair(
+            &from_currency.to_string(),
+            &to_currency.to_string(),
+            swap_request.pair_hash.as_deref(),
+        )?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context = match LiquidAssetContext::trusted_lusdt_for_swap(
             swap_request.from,
@@ -393,9 +384,8 @@ impl SwapClient {
             Some(trusted) => {
                 let pair_card = self
                     .inner
-                    .get_chain_pairs()
-                    .await?
-                    .expected_liquid_asset_context(from_currency, to_currency)?;
+                    .get_chain_pair_asset_context(from_currency, to_currency)
+                    .await?;
                 Some(trusted.cross_check_pair_card(pair_card)?)
             }
             None => None,
@@ -407,21 +397,6 @@ impl SwapClient {
             (Currency::LUsdt, _) => (expected_asset_context, None),
             (_, Currency::LUsdt) => (None, expected_asset_context),
             _ => (None, None),
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match swap_request.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_chain_pairs()
-                .await?
-                .accepted(
-                    &from_currency.to_string(),
-                    &to_currency.to_string(),
-                    Some(hash),
-                )?
-                .cloned(),
-            None => None,
         };
         let preimage_hash = swap_request
             .preimage_hash

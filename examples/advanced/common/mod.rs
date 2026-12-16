@@ -67,11 +67,14 @@ pub fn network() -> Result<(Network, LiquidChain)> {
     }
 }
 
-pub fn api_client() -> BoltzApiClientV2 {
+pub fn api_client() -> Result<BoltzApiClientV2> {
     let url = optional_env("KALEIDO_MAKER_URL", "http://localhost:9001/v2");
-    BoltzApiClientV2::new(
-        url.trim_end_matches('/').to_owned(),
-        Some(Duration::from_secs(30)),
+    sdk(
+        BoltzApiClientV2::new(
+            url.trim_end_matches('/').to_owned(),
+            Some(Duration::from_secs(30)),
+        ),
+        "build maker client",
     )
 }
 

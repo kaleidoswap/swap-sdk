@@ -62,7 +62,7 @@ async fn main() -> Result<(), Error> {
     let client = BoltzApiClientV2::new(
         env_or("MAKER_URL", "https://maker.signet.kaleidoswap.com/v2"),
         None,
-    );
+    )?;
     println!("corridor: {}", client.corridor_root()?);
 
     // ---- receive: pay a hold invoice over Lightning, receive on Arkade -------
