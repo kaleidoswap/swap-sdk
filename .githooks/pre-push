@@ -1,0 +1,14 @@
+#!/bin/sh
+# Refuse internal details in what is about to be pushed. Install with `make install-hooks`.
+zero=0000000000000000000000000000000000000000
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then
+    base=$(git merge-base "$local_sha" origin/trunk 2>/dev/null) || continue
+  else
+    base=$remote_sha
+  fi
+  python3 scripts/check_public_content.py --range "$base..$local_sha" || status=1
+done
+exit $status

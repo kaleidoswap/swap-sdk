@@ -34,7 +34,13 @@ Rules, in order of precedence:
 5. **When in doubt, stop and ask the maintainer** before pushing or opening
    anything. A delay costs hours; a disclosure cannot be taken back, because
    GitHub keeps PR and comment edit history.
-6. **Pass these rules on explicitly** when delegating to subagents or other
+6. **Run the check before pushing.** `make install-hooks` adds a pre-push
+   hook, and `make check-public-content` runs it by hand. CI runs it on every
+   pull request, title and body included. It refuses tailnet and internal
+   hostnames, private IP addresses, local paths, maker operator routes, AI
+   session links and private keys in added lines and commit messages. Put
+   `public-content: allow` on a line that is meant to be public.
+7. **Pass these rules on explicitly** when delegating to subagents or other
    tools: they do not inherit them.
 
 What *is* fine to write publicly: the neutral code change, its tests, a

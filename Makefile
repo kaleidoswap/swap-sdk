@@ -41,6 +41,13 @@ check-binding-parity:
 check-compatibility-boundary:
 	@python3 scripts/check_compatibility_boundary.py
 
+# Refuse internal details in the commits ahead of trunk (see AGENTS.md).
+check-public-content:
+	@python3 scripts/check_public_content.py --range origin/trunk...HEAD
+
+install-hooks:
+	git config core.hooksPath .githooks
+
 check-release-workflow:
 	@python3 scripts/check_release_workflow.py
 
