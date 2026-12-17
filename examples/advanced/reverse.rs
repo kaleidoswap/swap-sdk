@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! KALEIDO_NETWORK=signet KALEIDO_MAKER_URL=https://maker.signet.kaleidoswap.com/v2 \
-//! BITCOIN_ESPLORA_URL=https://esplora.signet.kaleidoswap.com \
+//! BITCOIN_ESPLORA_URL=https://esplora.mutinynet.kaleidoswap.com \
 //! KALEIDO_SWAP_MNEMONIC="…12 words…" KALEIDO_SWAP_INDEX=0 \
 //! BTC_CLAIM_ADDRESS="tb1…" \
 //!   cargo run --example advanced_reverse

@@ -2,7 +2,7 @@
 import { isKaleidoSwapError, type SwapClient, type Network } from "kaleidoswap";
 
 /** The maker's signet deployment settles on Mutinynet, so chain access must too. */
-export const SIGNET_BITCOIN_ESPLORA = "https://esplora.signet.kaleidoswap.com";
+export const SIGNET_BITCOIN_ESPLORA = "https://esplora.mutinynet.kaleidoswap.com";
 export const SIGNET_LIQUID_ESPLORA =
   "https://blockstream.info/liquidtestnet/api";
 

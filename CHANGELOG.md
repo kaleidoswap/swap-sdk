@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- The default Bitcoin Esplora for `Signet` now uses
+  `https://esplora.mutinynet.kaleidoswap.com`. Settlement stays on Mutinynet.
 - The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
   maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
   which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its
