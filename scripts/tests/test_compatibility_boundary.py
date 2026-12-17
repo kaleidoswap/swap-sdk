@@ -45,21 +45,13 @@ class CompatibilityBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "maker now registers"):
             self.validate(maker=maker)
 
-    def test_operator_broadcast_does_not_imply_public_broadcast(self):
-        self.assertTrue(
-            boundary.registered(
-                self.maker["routes"], "POST", "/v2/admin/liquid/tx/broadcast"
-            )
-        )
-        self.assertFalse(
-            boundary.registered(
-                self.maker["routes"], "POST", "/v2/chain/L-BTC/transaction"
-            )
-        )
-        maker = copy.deepcopy(self.maker)
-        maker["adminAuth"] = False
-        with self.assertRaisesRegex(ValueError, "separately authenticated"):
-            self.validate(maker=maker)
+    def test_non_public_routes_are_refused(self):
+        for path in ["/v2/admin/example", "/v2/metrics", "/v2/ready"]:
+            with self.subTest(path=path):
+                maker = copy.deepcopy(self.maker)
+                maker["routes"].append(["GET", path])
+                with self.assertRaisesRegex(ValueError, "non-public route"):
+                    self.validate(maker=maker)
 
     def test_raw_exports_require_an_explicit_support_decision(self):
         for surface, marker, name in [
@@ -117,25 +109,28 @@ class CompatibilityBoundaryTests(unittest.TestCase):
 
     def test_router_inventory_reads_multiline_and_combined_methods(self):
         source = self.router_fixture()
-        inventory = boundary.inventory(source, "fixture")
+        inventory = boundary.inventory(source)
         self.assertIn(["GET", "/v2/chain/{currency}/height"], inventory["routes"])
         self.assertIn(["POST", "/v2/chain/{currency}/height"], inventory["routes"])
         self.assertIn(["GET", "/v2/swap/submarine"], inventory["routes"])
         self.assertIn(["GET", "/v1/card"], inventory["routes"])
-        self.assertTrue(inventory["adminAuth"])
+        self.assertFalse(
+            [path for _, path in inventory["routes"] if not boundary.is_public(path)]
+        )
         with_test_router = (
             source
             + '\n#[cfg(test)]\nmod tests { fn fixture() { Router::new().route("/fake", post(fake)); } }'
         )
         self.assertEqual(
-            boundary.inventory(with_test_router, "fixture")["routes"],
+            boundary.inventory(with_test_router)["routes"],
             inventory["routes"],
         )
         without_auth = source.replace(
             ".route_layer(from_fn_with_state(state, auth::require_admin_auth))",
             "// auth::require_admin_auth is missing",
         )
-        self.assertFalse(boundary.inventory(without_auth, "fixture")["adminAuth"])
+        with self.assertRaisesRegex(ValueError, "separately authenticated"):
+            boundary.inventory(without_auth)
 
     @staticmethod
     def router_fixture():
@@ -152,7 +147,7 @@ fn swap_routes() {
     Router::new().route("/submarine", post(swap::create).merge(get(pairs::submarine)))
 }
 fn admin_routes() {
-    Router::new().route("/liquid/tx/broadcast", post(admin::broadcast))
+    Router::new().route("/example", post(admin::example))
         .route_layer(from_fn_with_state(state, auth::require_admin_auth))
 }
 """
@@ -162,7 +157,7 @@ fn admin_routes() {
             '.nest("/swap",', '.nest("/lightning", lightning_routes()).nest("/swap",'
         )
         source += '\nfn lightning_routes() { Router::new().route("/BTC/bolt12", post(create).patch(update)).route("/BTC/bolt12/fetch", post(fetch)) }'
-        maker = boundary.inventory(source, "fixture")
+        maker = boundary.inventory(source)
         self.assertIn(["PATCH", "/v2/lightning/BTC/bolt12"], maker["routes"])
         self.assertIn(["POST", "/v2/lightning/BTC/bolt12/fetch"], maker["routes"])
         with self.assertRaisesRegex(ValueError, "maker now registers"):
@@ -185,7 +180,7 @@ fn admin_routes() {
                 self.assertRaisesRegex(ValueError, error),
             ):
                 boundary.inventory(
-                    source.replace('.nest("/v2", v2_routes())', replacement), "fixture"
+                    source.replace('.nest("/v2", v2_routes())', replacement)
                 )
 
     def test_exports_in_additional_and_nested_modules_are_checked(self):

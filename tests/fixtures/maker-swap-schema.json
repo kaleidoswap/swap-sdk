@@ -1,9 +1,4 @@
 {
-  "source": {
-    "repository": "kaleidoswap/kaleidoswap-maker-rs",
-    "revision": "d084ab41b7214d2c1f351a63b35ad4a794845c14",
-    "file": "openapi.yaml"
-  },
   "routes": {
     "/v2/swap/chain": {
       "request": {

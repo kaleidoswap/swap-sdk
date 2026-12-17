@@ -13,6 +13,12 @@ All notable changes to this project will be documented in this file.
 - The rgb-regtest example's `Cargo.lock` records the SDK at 0.19.0, so the
   workflow's `--locked` build accepts it again after the 0.19.0 release.
 
+### Documentation
+
+- `docs/rgb-swaps.md` is the guide to USDT-RGB submarine and reverse swaps. It
+  replaces the design plans in `docs/`. `docs/compatibility.md` and the route
+  fixture cover the maker's public routes only.
+
 ## [0.19.0] - 2026-12-11
 
 ### Changed
@@ -1147,7 +1153,7 @@ These are the client side of the KaleidoSwap maker's RGB-on-L1 HTLC routes:
 (reverse). The HTLC is the standard Boltz taproot tree. It carries `htlcSat`
 sats plus an RGB allocation, which the caller's RGB wallet (rgb-lib) moves.
 The SDK does not depend on rgb-lib. The design follows the caller-funded
-L-USDT flow; see `docs/rgb-swaps-plan.md`.
+L-USDT flow; see `docs/rgb-swaps.md`.
 
 - **`validate_rgb`** on both create responses checks the Boltz fields, then
   binds the response's `rgb` lock:

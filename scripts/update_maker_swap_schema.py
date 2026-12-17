@@ -5,7 +5,7 @@
 """Refresh/check the authenticated maker schema used by SDK compatibility CI.
 
 Run with `uv run scripts/update_maker_swap_schema.py [--check] [--revision REF]`.
-`gh` must authenticate an account/token with read access to the private maker repo.
+`gh` must authenticate an account/token with read access to the maker repo.
 """
 
 import argparse
@@ -38,7 +38,7 @@ def api(endpoint, raw=False):
     return subprocess.check_output(args, text=True)
 
 
-def contract(document, revision):
+def contract(document):
     refs = set()
 
     def shape(value):
@@ -86,11 +86,6 @@ def contract(document, revision):
         for name in sorted(refs - schemas.keys()):
             schemas[name] = shape(document["components"]["schemas"][name])
     return {
-        "source": {
-            "repository": REPOSITORY,
-            "revision": revision,
-            "file": "openapi.yaml",
-        },
         "routes": routes,
         "schemas": dict(sorted(schemas.items())),
     }
@@ -103,7 +98,7 @@ def main():
     args = parser.parse_args()
     revision = json.loads(api(f"commits/{args.revision}"))["sha"]
     document = yaml.safe_load(api(f"contents/openapi.yaml?ref={revision}", raw=True))
-    latest = contract(document, revision)
+    latest = contract(document)
     if args.check:
         committed = json.loads(DESTINATION.read_text())
         for section in ["routes", "schemas"]:
