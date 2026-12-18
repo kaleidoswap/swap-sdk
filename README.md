@@ -477,7 +477,7 @@ The SDK validates the HTLC and prepares/signs claim or refund PSBTs; the caller'
 rgb-lib wallet transfers the asset, validates consignments, funds fees if needed,
 colors the PSBT and completes its wallet operation after broadcast.
 
-See [the RGB design and integration status](docs/rgb-swaps-plan.md),
+See [the RGB swap guide](docs/rgb-swaps.md),
 [Python bindings](bindings/python/README.md#usdt-rgb-swaps) and
 [TypeScript bindings](typescript-sdk/README.md#usdt-rgb-swaps). The
 [Python](bindings/python/examples/advanced/rgb_spend.py) and

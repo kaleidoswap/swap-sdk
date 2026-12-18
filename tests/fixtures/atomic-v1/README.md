@@ -7,14 +7,11 @@ final status. Each body is stored as a JSON string so its numbers keep every
 digit; the seal blindings are above 2^53. `now` is the taker's clock when the
 quote arrived.
 
-The capture is maker-rs's `crates/maker-api/tests/atomic_regtest.rs`, run
-unchanged except that it records each body and asks for quotes with
-`"direction": "from"`, as the SDK does. Both swaps settled
+The quotes use `"direction": "from"`, as the SDK does. Both swaps settled
 (`transaction.claimed`) on rgb-lib's regtest esplora and RGB proxy.
 
 Pinned sources, captured 2026-10-13:
 
-- kaleidoswap-maker-rs `3bda0902` (main).
 - kaleidoswap/rgb-lib `3b951094285f5fa606a63c1eee6ad167f1ab689f`, the
   maker's pin.
 
@@ -34,9 +31,7 @@ The TypeScript package replays the same file in `test/atomic.test.mjs`.
 
 ## Recapture
 
-Start rgb-lib's regtest services (`tests/compose.yaml`, profile `tests`,
-services `esplora` and `proxy`). Then make the maker test write each body to
-`$ATOMIC_CAPTURE_DIR`: record the sent body and the raw response text around
-each POST, and `GET /v2/swap/atomic/{id}` after the swap settles. Run it as
-`atomic_regtest`'s module doc describes. Copy the bodies into
+Run one swap per pair against a regtest maker with rgb-lib's `esplora` and
+`proxy` services. Record each request body, the raw response text and
+`GET /v2/swap/atomic/{id}` after the swap settles. Copy the bodies into
 `wire-capture.json` and run both SDK checks again.

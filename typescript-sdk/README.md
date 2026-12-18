@@ -520,8 +520,7 @@ hexadecimal characters; generate it with a CSPRNG, persist it before sending,
 and treat it as a bearer secret because replay can recover `swapAuth`.
 
 Call `await pay.supportsIdempotency()` **before the first create**, against the
-same maker deployment. It checks `/v2/version` for `pay_through_idempotency_v1`,
-introduced in [maker #712](https://github.com/kaleidoswap/kaleidoswap-maker-rs/pull/712).
+same maker deployment. It checks `/v2/version` for `pay_through_idempotency_v1`.
 A missing flag returns false. Older makers can silently ignore the key, so a
 successful create alone does not establish support. Transport errors propagate;
 stop rather than infer support. Mixed-version deployments must route the version
@@ -810,7 +809,7 @@ before it. Insufficient HTLC sats produce `rgb_fee_input_required`; prepare with
 caller inputs instead.
 
 See [the wallet adapter example](examples/advanced/05-rgb-spend.ts) and
-[the RGB design](../docs/rgb-swaps-plan.md). The adapter is a coordination example;
+[the RGB swap guide](../docs/rgb-swaps.md). The adapter is a coordination example;
 the [native regtest example](../examples/rgb-regtest/README.md) records actual RGB wallet validation.
 
 Submarine BTC collateral is capped at 1000 sats by default, independently of
@@ -987,14 +986,12 @@ From the repository root, run `make generate-swap-types` after editing a Rust DT
 `make check-swap-types` regenerates the declarations with pinned `ts-rs` and
 rejects differences. Package CI runs this check and
 `node typescript-sdk/scripts/check-swap-schema.mjs` against the committed
-`tests/fixtures/maker-swap-schema.json` snapshot. The snapshot records the exact
-maker commit and source file; the checker validates routes, supported fields,
+`tests/fixtures/maker-swap-schema.json` snapshot. The checker validates routes, supported fields,
 required fields, references, integer representations and restore discriminators. Its explicit exceptions
 cover upstream Boltz extensions and maker routes this SDK does not expose, such
 as BOLT12 offer creation and legacy flat/Arkade chain responses.
 
-To refresh or check the upstream contract, authenticate `gh` with read access to
-the private `kaleidoswap/kaleidoswap-maker-rs` repository, then run:
+Maintainers with access to the maker source can refresh or check the snapshot:
 
 ```bash
 uv run scripts/update_maker_swap_schema.py --check

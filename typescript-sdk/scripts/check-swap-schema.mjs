@@ -356,9 +356,7 @@ for (const [sdk, maker] of Object.entries(names)) {
     );
   }
 }
-console.log(
-  `Swap DTOs match the supported maker schema at ${contract.source.revision}.`,
-);
+console.log("Swap DTOs match the supported maker schema.");
 console.log(
   `Schema snapshot: ${fileURLToPath(new URL("tests/fixtures/maker-swap-schema.json", root))}`,
 );

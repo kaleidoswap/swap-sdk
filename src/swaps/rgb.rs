@@ -13,7 +13,7 @@
 //! RGB state never enters this SDK. The caller's RGB wallet (rgb-lib) locks,
 //! accepts consignments and colors spends; the SDK validates the swap, builds
 //! the spend skeleton, checks what the wallet colored, and signs the HTLC leaf or cooperative key path.
-//! See `docs/rgb-swaps-plan.md` for the whole flow.
+//! See `docs/rgb-swaps.md` for the whole flow.
 //!
 //! A spend of an RGB HTLC without the RGB commitment at output 0 **burns the
 //! asset**. The uncolored spend paths ([`super::bitcoin::BtcSwapTx`],

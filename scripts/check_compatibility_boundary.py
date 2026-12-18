@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Check the deliberately limited upstream-only SDK compatibility boundary.
 
-By default, check SDK exports against a pinned inventory extracted from the
-maker router. Use --maker-router PATH for a fresh local maker checkout, or
---refresh-maker REF to fetch and commit a new inventory (requires gh read access).
+By default, check SDK exports against a pinned list of public maker routes. Use
+--maker-router PATH for a fresh local maker checkout, or --refresh-maker REF to
+fetch and write a new list (requires gh read access). Operator and monitoring
+routes are never written to the list.
 This is a source contract check, not a live endpoint probe.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "tests/fixtures/maker-compatibility-routes.json"
 REPOSITORY = "kaleidoswap/kaleidoswap-maker-rs"
 ROUTER = "crates/maker-api/src/lib.rs"
+# Never publish these: the pinned list is for integrators.
+NON_PUBLIC_PREFIXES = ("/v2/admin", "/v2/metrics", "/v2/ready")
 UPSTREAM_ROUTES = {
     ("GET", "/v2/swap/submarine/{id}/claim"),
     ("POST", "/v2/swap/submarine/{id}/claim"),
@@ -78,7 +80,14 @@ def closing_paren(source: str, opening: int) -> int:
     raise ValueError("unterminated router call")
 
 
-def inventory(source: str, revision: str) -> dict:
+def is_public(path: str) -> bool:
+    return not any(
+        path == prefix or path.startswith(prefix + "/")
+        for prefix in NON_PUBLIC_PREFIXES
+    )
+
+
+def inventory(source: str) -> dict:
     routes = set()
 
     def walk(name: str, prefix: str, stack: tuple = ()) -> None:
@@ -136,21 +145,16 @@ def inventory(source: str, revision: str) -> dict:
                 routes.update((verb.upper(), full_path) for verb in verbs)
 
     walk("router", "")
-    return {
-        "source": {
-            "repository": REPOSITORY,
-            "revision": revision,
-            "file": ROUTER,
-            "sha256": hashlib.sha256(source.encode()).hexdigest(),
-        },
-        "adminAuth": bool(
+    require(
+        bool(
             re.search(
                 r"\.route_layer\(from_fn_with_state\(state,\s*auth::require_admin_auth\)\)",
                 re.sub(r"//[^\n]*", "", function(source, "admin_routes")),
             )
         ),
-        "routes": [list(route) for route in sorted(routes)],
-    }
+        "operator endpoints must remain separately authenticated",
+    )
+    return {"routes": [list(route) for route in sorted(routes) if is_public(route[1])]}
 
 
 def load_binding_sources() -> tuple[str, str]:
@@ -193,13 +197,10 @@ def validate(maker: dict, core: str, wrappers: str, wasm: str, native: str) -> N
     for path in [
         "/v2/swap/reverse/{id}/claim",
         "/v2/swap/chain/{id}/claim",
-        "/v2/admin/liquid/tx/broadcast",
-        "/v2/admin/node/offer",
     ]:
         require(registered(routes, "POST", path), f"maker route inventory lost {path}")
-    require(
-        maker["adminAuth"], "operator endpoints must remain separately authenticated"
-    )
+    for _, path in routes:
+        require(is_public(path), f"non-public route in the pinned list: {path}")
 
     # Preserve the existing Rust compatibility methods and the exact routes
     # they require; this decision does not remove or redirect upstream support.
@@ -283,9 +284,9 @@ def main() -> None:
             )
 
         revision = json.loads(api(f"commits/{args.refresh_maker}"))["sha"]
-        maker = inventory(api(f"contents/{ROUTER}?ref={revision}"), revision)
+        maker = inventory(api(f"contents/{ROUTER}?ref={revision}"))
     elif args.maker_router:
-        maker = inventory(args.maker_router.read_text(), "local-checkout")
+        maker = inventory(args.maker_router.read_text())
     else:
         maker = json.loads(SNAPSHOT.read_text())
     wasm, native = load_binding_sources()
@@ -298,9 +299,7 @@ def main() -> None:
     )
     if args.refresh_maker:
         SNAPSHOT.write_text(json.dumps(maker, indent=2) + "\n")
-    print(
-        f"Upstream-only route boundary verified against maker {maker['source']['revision']}"
-    )
+    print("Upstream-only route boundary verified")
 
 
 if __name__ == "__main__":

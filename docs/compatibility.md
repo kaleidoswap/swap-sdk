@@ -4,11 +4,8 @@ The SDK retains upstream Boltz compatibility through an explicit API base URL.
 An exported SDK method does not establish that a particular maker serves its
 required routes. The default KaleidoSwap maker supports a subset of Boltz's
 public API and adds its own routes. This document records the deliberate policy
-for the three route groups raised in maker issue #655.
-
-The maker router was verified at commit
-[`4ce72f57e2a5f2148b5c9f5ee30be289fb02bcbf`](https://github.com/kaleidoswap/kaleidoswap-maker-rs/blob/4ce72f57e2a5f2148b5c9f5ee30be289fb02bcbf/crates/maker-api/src/lib.rs).
-These are source-level capability checks, not probes of a deployed maker.
+for three route groups. It describes which routes exist, not whether a deployed
+maker has them enabled.
 
 | Capability | Rust core | WASM / TypeScript | UniFFI / Python / React Native | KaleidoSwap public maker |
 | --- | --- | --- | --- | --- |
@@ -47,17 +44,13 @@ submarine co-sign helper. The binding parity alias checks that distinction.
 
 Rust's `BoltzApiClientV2::broadcast_tx` posts `{ "hex": ... }` to
 `/v2/chain/BTC/transaction` or `/v2/chain/L-BTC/transaction`. Those public maker
-routes are absent. The operator-only
-`POST /v2/admin/liquid/tx/broadcast` requires operator authentication and is not
-a public broadcast substitute. Operator tx-watch rebroadcast also acts on the
-maker's saved transactions rather than arbitrary taker bytes.
+routes are absent.
 
 Existing SDK chain-client broadcast remains available: WASM transactions use
 `BtcLikeTransaction.broadcast` with an explicitly configured chain endpoint;
 native callers use `ChainClient.broadcast_tx`. Rust supports its configured
-Esplora/Electrum clients. Reconstructing saved transaction bytes and safely
-rebroadcasting them through chain clients is the separate work in maker #648;
-it does not require or add a public maker raw-broadcast route.
+Esplora/Electrum clients. Rebroadcasting saved transaction bytes through a chain
+client does not require a public maker raw-broadcast route.
 
 ## BOLT12 route family
 
@@ -71,37 +64,18 @@ The retained Rust methods require these exact upstream routes:
 | `get_bolt12_invoice` | `POST /v2/lightning/BTC/bolt12/fetch` |
 | `get_bolt12_params` | `GET /v2/lightning/BTC/bolt12/L-BTC` |
 
-KaleidoSwap's operator node-offer create/pay/decode routes and existing invoice
-fields do not establish support for this public Boltz route family. This policy
-does not remove those other capabilities or change swap creation behavior.
+KaleidoSwap's existing invoice fields do not establish support for this route
+family.
 
 ## Maintaining the boundary
 
 `make check-compatibility-boundary` checks the retained Rust route literals,
-binding exports, distinct chain/submarine helpers and the pinned maker route
-inventory. Extraction starts at `router()` and follows literal `.nest` calls
-into local router functions, including direct `/v1` routes and `/v2/lsps1`.
-Unknown/dynamic nest targets, router-level merges and service/fallback routes
-fail closed and require a deliberate parser/policy update; method-router merges
-inside a literal route are supported. Both binding surfaces scan all recursive
-Rust source modules, matching parity's file inventory. This is a guard for the
-recognized source layout, not a general Rust parser or live endpoint probe.
-CI runs it alongside binding parity. Regression tests exercise new
-public and parameterized routes, accidental raw exports, removed Rust support
-and the formerly incorrect parity alias.
+binding exports, distinct chain/submarine helpers and the pinned list of public
+maker routes in `tests/fixtures/maker-compatibility-routes.json`. CI runs it
+alongside binding parity. It is a source check, not a live endpoint probe.
 
-The committed `tests/fixtures/maker-compatibility-routes.json` is extracted from
-the actual maker router and records its commit and source SHA-256. It does not
-automatically discover future changes in the private maker repository. To check
-a fresh checkout or refresh the inventory with an authenticated `gh` account
-that can read the maker repository:
-
-```bash
-python3 scripts/check_compatibility_boundary.py --maker-router /path/to/maker/crates/maker-api/src/lib.rs
-python3 scripts/check_compatibility_boundary.py --refresh-maker main
-```
-
-The refresh validates the policy before writing the inventory. If a previously
-absent route appears, review its authorization and behavior, update this policy
-and the regression expectations, then refresh. Route registration alone is not
-proof that the deployed backend supports an end-to-end operation.
+The list holds public routes only: the script leaves out operator and
+monitoring routes when it is refreshed, and the check fails if one is added.
+If a route that was absent appears, review its authorization and behavior, then
+update this policy and the regression expectations. Route registration alone is
+not proof that a deployed backend supports an end-to-end operation.
