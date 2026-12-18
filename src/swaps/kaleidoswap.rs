@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions, MakerAttribution};
-use crate::network::esplora::{EsploraBitcoinClient, EsploraLiquidClient};
+use crate::network::esplora::{EsploraBitcoinClient, EsploraLiquidClient, DEFAULT_SIGNET_NODE};
 use crate::network::{BitcoinChain, Chain as ChainKind, Currency, LiquidChain, Network};
 use crate::swaps::boltz::{
     partner_fee_part, BoltzApiClientV2, CreateReverseRequest, CreateReverseResponse,
@@ -1473,7 +1473,7 @@ impl Env {
 fn default_chain_urls(network: Network) -> Option<(&'static str, &'static str)> {
     match network {
         Network::Signet => Some((
-            "https://esplora.signet.kaleidoswap.com",
+            DEFAULT_SIGNET_NODE,
             "https://liquid.network/liquidtestnet/api",
         )),
         Network::Regtest => Some(("http://localhost:3002", "http://localhost:3003")),
@@ -3355,6 +3355,7 @@ impl KaleidoSwap {
                 address_signature: None,
                 referral_id: None,
                 webhook: None,
+                claim_fee_output: None,
             };
             let r = self
                 .env

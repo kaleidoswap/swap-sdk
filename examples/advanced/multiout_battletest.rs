@@ -156,6 +156,7 @@ async fn main() {
                     referral_id: None,
                     webhook: None,
                     pair_hash: None,
+                    claim_fee_output: None,
                 })
                 .await
                 .unwrap();
@@ -241,6 +242,7 @@ async fn main() {
                     server_lock_amount: None,
                     pair_hash: None,
                     webhook: None,
+                    claim_fee_output: None,
                 })
                 .await
                 .unwrap();

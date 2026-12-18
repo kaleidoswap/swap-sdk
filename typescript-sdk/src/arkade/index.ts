@@ -79,7 +79,6 @@ import type {
   LightningSendSwap,
   LockupFate,
   LockupVtxo,
-  ReceiveLockupSwap,
   RfqQuote,
   RfqSwap,
   RfqTransport,
@@ -597,6 +596,19 @@ const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
 type VhtlcOptions = ConstructorParameters<typeof VHTLC.ScriptV2>[0];
+
+/**
+ * The lockup's VHTLC v2 script. This venue only creates VHTLC v2 lockups, so
+ * any other script shape is rebuilt from the record's own options.
+ */
+function vhtlcLockupScript(
+  script: unknown,
+  record: ArkadeSwapRecord,
+): InstanceType<typeof VHTLC.ScriptV2> {
+  return script instanceof VHTLC.ScriptV2
+    ? script
+    : new VHTLC.ScriptV2(deserializeVhtlcOptions(record.scriptOptions));
+}
 
 export function serializeVhtlcOptions(
   options: VhtlcOptions,
@@ -1144,25 +1156,29 @@ export class ArkadeIntentsVenue {
       refundLocktime: this.refundLocktimeOf(record),
       createdAt: record.createdAt,
       updatedAt: record.createdAt,
-      ...(record.managerRefundArkTxid
-        ? { refundArkTxid: record.managerRefundArkTxid }
-        : {}),
-      ...(record.managerLockupSpendArkTxids?.length
-        ? { lockupSpendArkTxids: [...record.managerLockupSpendArkTxids] }
-        : {}),
       ...(record.failureReason ? { failure: record.failureReason } : {}),
     };
-    if (record.route === "arkade:BTC->lightning:BTC") {
-      return { ...common, kind: "lightning_send" };
+    const evidence: Pick<LightningSendSwap, "refundTxid" | "lockupSpendTxids"> =
+      {};
+    if (record.managerRefundArkTxid) {
+      evidence.refundTxid = record.managerRefundArkTxid;
     }
-    return {
+    if (record.managerLockupSpendArkTxids?.length) {
+      evidence.lockupSpendTxids = [...record.managerLockupSpendArkTxids];
+    }
+    if (record.route === "arkade:BTC->lightning:BTC") {
+      return { ...common, ...evidence, kind: "lightning_send" };
+    }
+    const receive: LightningReceiveSwap = {
       ...common,
+      ...evidence,
       kind: "lightning_receive",
       expectedAmount: this.expectedAmountOf(record),
-      ...(record.managerClaimArkTxid
-        ? { claimArkTxid: record.managerClaimArkTxid }
-        : {}),
     };
+    if (record.managerClaimArkTxid) {
+      receive.claimTxid = record.managerClaimArkTxid;
+    }
+    return receive;
   }
 
   /**
@@ -1170,7 +1186,7 @@ export class ArkadeIntentsVenue {
    * back into this venue's own persisted phase and write it through.
    */
   private async managerSaveSwap(swap: RfqSwap): Promise<void> {
-    if (swap.kind === "onchain_send" || swap.kind === "onchain_receive") {
+    if (swap.kind === "onchain_send") {
       // Never reachable: this venue only registers lightning routes.
       throw new Error(`ArkadeIntentsVenue never monitors ${swap.kind} swaps`);
     }
@@ -1237,18 +1253,12 @@ export class ArkadeIntentsVenue {
 
   /** `RfqSwapManagerCallbacks.claimLockup`, dispatched to the flow seam. */
   private async dispatchClaimLockup(
-    swap: ReceiveLockupSwap,
+    swap: LightningReceiveSwap,
     vtxos: readonly LockupVtxo[],
     options: { partiallyClaimed: boolean },
   ): Promise<{ txid: string; amount: number; spent?: readonly LockupVtxo[] }> {
-    if (swap.kind !== "lightning_receive") {
-      // Never reachable: this venue never registers onchain-receive swaps.
-      throw new Error(`ArkadeIntentsVenue never monitors ${swap.kind}`);
-    }
     const record = await this.mustGet(swap.rfqId);
-    const script =
-      swap.lockup?.script ??
-      new VHTLC.ScriptV2(deserializeVhtlcOptions(record.scriptOptions));
+    const script = vhtlcLockupScript(swap.lockup?.script, record);
     const claimed = await this.flows.claimLockup(
       record,
       script,
@@ -1270,9 +1280,7 @@ export class ArkadeIntentsVenue {
       throw new Error("onchain-send swaps are not supported by this venue");
     }
     const record = await this.mustGet(swap.rfqId);
-    const script =
-      swap.lockup?.script ??
-      new VHTLC.ScriptV2(deserializeVhtlcOptions(record.scriptOptions));
+    const script = vhtlcLockupScript(swap.lockup?.script, record);
     const refunded = await this.flows.refundArkade(record, script);
     return refunded
       ? { txid: refunded.arkTxid, amount: refunded.amount }
@@ -1485,10 +1493,14 @@ export class ArkadeIntentsVenue {
       (s) => s.id === fundingTxid,
     );
     if (!swap) throw new Error(`unknown asset swap: ${fundingTxid}`);
+    const offerHex = swap.offerHex;
+    if (offerHex === undefined) {
+      throw new Error(`asset swap ${fundingTxid} has no offerHex to cancel`);
+    }
     try {
       // Writes the cancelling → cancelled transition into the repository
       // itself; nothing to persist here on success.
-      await this.flows.cancelOffer(this.wallet, swap.offerHex, {
+      await this.flows.cancelOffer(this.wallet, offerHex, {
         repository,
         fundingTxid: swap.fundingTxid,
         swapAddress: swap.swapAddress,
@@ -1587,6 +1599,9 @@ export class ArkadeIntentsVenue {
     deposit: { txid: string; vout: number; spendTxids: string[] },
   ): Promise<SpendKind> {
     if (deposit.spendTxids.length === 0) return "indeterminate";
+    // A directed offer stores its covenant as `binding` and has no `offerHex`.
+    if (swap.offerHex === undefined) return "indeterminate";
+    const offerHex = swap.offerHex;
     const info = await this.ark.getInfo();
     // 33-byte compressed hex on the wire; the covenant wants x-only.
     const serverPubkey = hex.decode(info.signerPubkey).slice(1);
@@ -1599,7 +1614,7 @@ export class ArkadeIntentsVenue {
       }
     });
     return classifyDepositSpend(
-      decodeOffer(hex.decode(swap.offerHex)),
+      decodeOffer(hex.decode(offerHex)),
       serverPubkey,
       parsed,
       { txid: deposit.txid, vout: deposit.vout },

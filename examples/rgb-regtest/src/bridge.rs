@@ -40,7 +40,9 @@ impl Bridge {
             &mut self.taker
         };
         match name {
-            "info" => Ok(json!({"assetId":self.asset,"issued":ISSUED,"inventory":INVENTORY})),
+            "info" => Ok(
+                json!({"assetId":self.asset,"issued":ISSUED,"inventory":INVENTORY,"rgbLibRevision":env!("RGB_LIB_REVISION")}),
+            ),
             "persist" => {
                 let tag = field(v, "tag")?;
                 ensure!(

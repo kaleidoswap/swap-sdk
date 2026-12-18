@@ -766,6 +766,45 @@ test("reconcile dispatches a claim once the lockup is funded", async () => {
   assert.ok(claimInput.vtxos.length > 0);
 });
 
+test("a recorded claim survives a restart", async () => {
+  const store = new InMemoryArkadeSwapStore();
+  const first = makeVenue({ store });
+  await first.venue.prepareLightningReceive({
+    amountSats: 1_000,
+    decodeInvoice: () => ({}),
+  });
+  await first.venue.notifyFunded("rfq-r1");
+  await first.venue.reconcile();
+  assert.equal((await store.get("rfq-r1")).managerClaimArkTxid, "claim-tx");
+
+  const restarted = makeVenue({
+    store,
+    flows: {
+      claimLockup: async () => {
+        throw new Error("the claim is already out");
+      },
+    },
+  });
+  await restarted.venue.reconcile();
+  assert.equal((await store.get("rfq-r1")).managerClaimArkTxid, "claim-tx");
+});
+
+test("the rebuilt live swap carries the recorded txids under the manager's names", async () => {
+  const { venue, store } = makeVenue();
+  await venue.prepareLightningReceive({
+    amountSats: 1_000,
+    decodeInvoice: () => ({}),
+  });
+  const record = await store.get("rfq-r1");
+  record.managerClaimArkTxid = "claim-tx";
+  record.managerRefundArkTxid = "refund-tx";
+  record.managerLockupSpendArkTxids = ["spend-tx"];
+  const live = venue.liveSwapFromRecord(record);
+  assert.equal(live.claimTxid, "claim-tx");
+  assert.equal(live.refundTxid, "refund-tx");
+  assert.deepEqual(live.lockupSpendTxids, ["spend-tx"]);
+});
+
 test("without a contractManager the venue reads the wallet's, resolved once", async () => {
   let loads = 0;
   let claimInput;

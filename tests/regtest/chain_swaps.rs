@@ -69,6 +69,7 @@ async fn v2_chain(chain_client: &ChainClient, underpay: bool, from: Chain, to: C
         server_lock_amount: None,
         pair_hash: None,
         webhook: None,
+        claim_fee_output: None,
     };
 
     let boltz_api_v2 = BoltzApiClientV2::new(BOLTZ_REGTEST.to_string(), Some(super::BOLTZ_TIMEOUT));

@@ -465,7 +465,7 @@ serves `"signet"` and `"regtest"` only. `"mainnet"` and `"testnet"` are rejected
 rather than silently falling back to a third-party maker — reach one of those by
 passing an explicit base URL to `new SwapClient(baseUrl, timeoutSecs?)`. Signet
 settles on Mutinynet, so pair it with Mutinynet chain access
-(`https://esplora.signet.kaleidoswap.com`), never a testnet3 endpoint: the two
+(`https://esplora.mutinynet.kaleidoswap.com`), never a testnet3 endpoint: the two
 encode addresses identically, so a mismatch raises no error and simply creates
 swaps on one chain while funding or watching another.
 

@@ -45,6 +45,7 @@ const names = {
   Leaf: "SwapLeaf",
   RgbLock: "RgbLock",
   RgbLockConsignment: "RgbLockConsignment",
+  ClaimFeeOutput: "ClaimFeeOutput",
   InternalHopRef: "InternalHopRef",
   Webhook: "WebhookConfig",
 };

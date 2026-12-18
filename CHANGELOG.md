@@ -6,6 +6,33 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
+  maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
+  which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its
+  LDK server pin is `5cb6918`.
+- The rgb-regtest example's `Cargo.lock` records the SDK at 0.19.0, so the
+  workflow's `--locked` build accepts it again after the 0.19.0 release.
+
+## [0.19.0] - 2026-12-11
+
+### Changed
+
+- The default Bitcoin Esplora for `Signet` now uses
+  `https://esplora.mutinynet.kaleidoswap.com`. Settlement stays on Mutinynet.
+- TypeScript: the `kaleidoswap/arkade` venue's optional peers are capped at
+  `@arkade-os/sdk <0.5.22` and `@arkade-os/swap <0.1.24`. Those releases
+  remove `requestLightningSend` and `requestLightningReceive`, which the venue
+  calls; sdk 0.5.21 and swap 0.1.23 are the last that provide them, and the
+  dev pins move to those versions. Against those versions the venue treats an
+  asset swap record without `offerHex` (a directed offer) as `indeterminate`
+  when classifying its deposit spend and refuses to cancel it, and rebuilds a
+  lockup's VHTLC v2 script from the record when the manager hands it another
+  script shape.
+- TypeScript: the `kaleidoswap/arkade` venue rebuilds a tracked swap with the
+  claim, refund and lockup-spend txids under the names the swap manager
+  reads (`claimTxid`, `refundTxid`, `lockupSpendTxids`). They were set under
+  older names and dropped, so after a restart the venue lost a recorded claim
+  or refund txid.
 - High level: `start` refuses a reverse swap whose invoice carries a magic
   routing hint (it sends no address signature, so none is expected; new
   `magic_routing::ensure_no_magic_routing_hint`), and a submarine swap whose
@@ -13,11 +40,27 @@ All notable changes to this project will be documented in this file.
   configured chain client; on mainnet the timeout must also be within
   fourteen days. A submarine `start` now fails with `ChainUnreachable` when
   that tip cannot be read, as a reverse `start` already did.
-- `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `bcbb04a`
-  (RGB 0.11.2-rc.3) and rgb-consensus to `=0.11.2-rc.3`.
+- `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `4f6d77e`
+  (rgb-lib 0.3.0-beta.8 on the fork, RGB 0.11.2-rc.3) and rgb-consensus to
+  `=0.11.2-rc.3`, and passes the `ReceiveAmountPolicy` its receives now
+  take. The rgb-regtest workflow builds maker `33f63ab`
+  (kaleidoswap-maker-rs #1198): beta.8 migrates the wallet database, which
+  an older maker refuses to open.
 
 ### Added
 
+- L-USDT claims without L-BTC. `CreateReverseRequest.claim_fee_output` and
+  `CreateChainRequest.claim_fee_output` (`claimFeeOutput`) ask the maker's
+  L-USDT lockup to also pay L-BTC to the same HTLC; the response's
+  `claim_fee_output` (`ClaimFeeOutput { asset_id, amount }`, under
+  `claim_details` on chain swaps) says whether it does. Check it with
+  `ClaimFeeOutput::validated_amount`. Claim such a lockup with
+  `SwapScript::construct_liquid_fee_output_claim` /
+  `constructLiquidFeeOutputClaim` (or `LiquidFeeOutputClaim` directly): a
+  script-path claim of both HTLC outputs that pays the full L-USDT amount to
+  the payout address and the whole L-BTC output as the fee, with no wallet
+  input. Without `claim_fee_output` in the response, claim with
+  `prepare_liquid_claim` as before.
 - Liquid-to-Liquid L-USDT chain swaps: `create_chain_swap` /
   `createChainSwap` accept `L-BTC -> L-USDT` and `L-USDT -> L-BTC`. The
   L-USDT side is trusted the same way as `BTC -> L-USDT`: the caller's
@@ -63,10 +106,9 @@ All notable changes to this project will be documented in this file.
   must leave at least six hours to claim; a lockup the user funds must be
   refundable within fourteen days and not already.
 
-### Added — TypeScript: a swap in one call
+### Added — TypeScript swaps in one call
 
-Additions to the high-level surface of the npm package; nothing existing
-changes.
+The npm package adds the following high-level methods.
 
 - `kaleido.swap({ from, to, fromAmount | toAmount | invoice, destination,
   refundAddress })` quotes and starts in one call. A refusal rejects with a
@@ -81,6 +123,13 @@ changes.
   (six states, see `statusOf`), and `completed()`.
 - `createKaleidoSwap` takes `mnemonic` in place of `signer`, and on the Node
   entry a directory path as `store`.
+
+### Fixed
+
+- `examples/rgb-regtest` reports name the rgb-lib commit the bridge was
+  built with, read from its `Cargo.lock` at build time, instead of a
+  hand-kept one that had fallen behind the pin; the native run takes the
+  maker commit from `RGB_MAKER_REVISION`, which both runs now require.
 
 ## [0.18.0] - 2026-12-02
 
