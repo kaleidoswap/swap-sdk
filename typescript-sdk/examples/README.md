@@ -71,7 +71,7 @@ store hands out each one exactly once.
 | `REFUND_ADDRESS`            | —                         | `02 --refund` — where refunded bitcoin lands                 |
 
 Signet settles on **Mutinynet**. Pair it with Mutinynet chain access
-(`https://esplora.signet.kaleidoswap.com`), never a testnet3 endpoint: the two
+(`https://esplora.mutinynet.kaleidoswap.com`), never a testnet3 endpoint: the two
 encode addresses identically, so a mismatch raises no error — swaps are simply
 created on one chain and funded or watched on another.
 
