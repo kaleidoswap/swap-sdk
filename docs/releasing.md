@@ -268,8 +268,9 @@ gh api repos/kaleidoswap/swap-sdk/environments/release \
   --jq '.can_admins_bypass'
 ```
 
-The result must be `false`. Administrator bypass is currently still enabled, so
-this UI-only hardening step is a release-activation blocker.
+The result must be `false`. Until it is, this UI-only hardening step is a
+release-activation blocker, so read it before every release rather than
+assuming its state.
 
 The repository tag ruleset named `Protect release tags` restricts creation,
 updates, and deletion of matching `v*` tags to the three repository
@@ -510,11 +511,12 @@ or `cargo publish`, and `kaleidoswap` is unclaimed on crates.io.
 Consumers take it by tag:
 
 ```toml
-kaleidoswap = { git = "https://github.com/kaleidoswap/swap-sdk", tag = "v0.6.0" }
+kaleidoswap = { git = "https://github.com/kaleidoswap/swap-sdk", tag = "vX.Y.Z" }
 ```
 
-Pin the tag you actually want; `v0.6.0` is the latest published release at the
-time of writing.
+Pin the tag you actually want; the
+[GitHub releases](https://github.com/kaleidoswap/swap-sdk/releases) list the
+published ones, newest first.
 
 The `repository`, `homepage`, and `include` metadata on the manifests exists so
 the crates are publishable *later* without another metadata pass, not because
