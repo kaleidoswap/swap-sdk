@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and
+  `serde_derive` 1.0.230, `pin-project-lite` 0.2.19 and `chacha20` 0.10.2,
+  replacing yanked releases in `Cargo.lock`.
+- `examples/rgb-regtest` builds again: its reverse create sets the
+  `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0.
 - The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
   maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
   which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its
