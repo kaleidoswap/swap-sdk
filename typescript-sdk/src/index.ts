@@ -591,6 +591,26 @@ export class SwapScript {
   }
 
   /**
+   * Claim an L-USDT lockup that carries an L-BTC claim-fee output, paying the
+   * network fee from that output: the wallet needs no L-BTC. Ask for the
+   * output with `claimFeeOutput: true` on the create request; pass the
+   * response's `claimFeeOutput.amount` as `feeOutputSat`. The claim is
+   * script-path and pays the whole fee output, so `params`' fee fields and
+   * `cooperative` are ignored.
+   */
+  constructLiquidFeeOutputClaim(
+    preimageHex: string,
+    feeOutputSat: bigint,
+    params: TxParams,
+  ): Promise<BtcLikeTransaction> {
+    return this.inner.constructLiquidFeeOutputClaim(
+      preimageHex,
+      feeOutputSat,
+      toWasmParams(params),
+    );
+  }
+
+  /**
    * Build a **cooperative** chain-swap claim (MuSig2 keyspend).
    *
    * `lockupScript` is our own lockup side —

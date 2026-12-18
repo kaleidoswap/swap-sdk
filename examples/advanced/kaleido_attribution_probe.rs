@@ -49,6 +49,7 @@ fn reverse_request(preimage_seed: &str, run: u64, amount: u64) -> CreateReverseR
         referral_id: None,
         webhook: None,
         pair_hash: None,
+        claim_fee_output: None,
     }
 }
 

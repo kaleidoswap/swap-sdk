@@ -2121,6 +2121,45 @@ impl SwapScript {
         Ok(BtcLikeTransaction { inner: tx })
     }
 
+    /// Claim an L-USDT lockup that carries an L-BTC claim-fee output, paying
+    /// the network fee from it: the wallet needs no L-BTC. `feeOutputSat` is
+    /// the create response's `claimFeeOutput.amount`. `params` is a
+    /// `TxParams`; its fee fields and `cooperative` are ignored (the claim
+    /// is script-path and pays the whole fee output). `feeOutputSat` is a
+    /// bigint.
+    #[wasm_bindgen(js_name = constructLiquidFeeOutputClaim)]
+    pub async fn construct_liquid_fee_output_claim(
+        &self,
+        preimage_hex: StringArg,
+        fee_output_sat: BigIntArg,
+        params: JsValue,
+    ) -> Result<BtcLikeTransaction, JsValue> {
+        let preimage_hex = str_arg(preimage_hex, "preimageHex")?;
+        let fee_output_sat = opt_u64_arg(Some(fee_output_sat), "feeOutputSat")?
+            .filter(|sat| *sat > 0)
+            .ok_or_else(|| arg_err("feeOutputSat must be a positive bigint"))?;
+        let p: TxParams = from_js(params)?;
+        let chain_client = p.chain_client()?;
+        let boltz = p.boltz();
+        let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
+        let tx_params = SwapTransactionParams {
+            keys: p.keypair()?,
+            output_address: p.output_address.clone(),
+            // Ignored: the claim pays the whole fee output.
+            fee: Fee::Absolute(0),
+            swap_id: p.swap_id.clone(),
+            chain_client: &chain_client,
+            boltz_api: &boltz,
+            options: Some(p.claim_options(TransactionOptions::default().with_cooperative(false))?),
+        };
+        let tx = self
+            .inner
+            .construct_liquid_fee_output_claim(&preimage, fee_output_sat, tx_params)
+            .await
+            .map_err(core_err)?;
+        Ok(BtcLikeTransaction { inner: tx })
+    }
+
     /// Build a **cooperative** chain-swap claim (MuSig2 keyspend).
     ///
     /// `lockupScript` is our own lockup side, i.e.

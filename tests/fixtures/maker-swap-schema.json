@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "kaleidoswap/kaleidoswap-maker-rs",
-    "revision": "d084ab41b7214d2c1f351a63b35ad4a794845c14",
+    "revision": "9ab6f8ebc86f656a99419feb87ec16e62a695f77",
     "file": "openapi.yaml"
   },
   "routes": {
@@ -245,6 +245,16 @@
             "null"
           ]
         },
+        "claimFeeOutput": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/ClaimFeeOutput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "feeAssetId": {
           "type": [
             "string",
@@ -267,6 +277,23 @@
         }
       }
     },
+    "ClaimFeeOutput": {
+      "type": "object",
+      "required": [
+        "assetId",
+        "amount"
+      ],
+      "properties": {
+        "amount": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0
+        },
+        "assetId": {
+          "type": "string"
+        }
+      }
+    },
     "CreateChainRequest": {
       "type": "object",
       "required": [
@@ -274,6 +301,9 @@
         "refundPublicKey"
       ],
       "properties": {
+        "claimFeeOutput": {
+          "type": "boolean"
+        },
         "claimPublicKey": {
           "type": [
             "string",
@@ -394,6 +424,9 @@
             "string",
             "null"
           ]
+        },
+        "claimFeeOutput": {
+          "type": "boolean"
         },
         "claimPublicKey": {
           "type": [
@@ -871,6 +904,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "claimFeeOutput": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/ClaimFeeOutput"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "feeAssetId": {

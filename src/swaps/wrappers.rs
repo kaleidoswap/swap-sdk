@@ -21,7 +21,7 @@ use crate::network::{
 use crate::swaps::bitcoin::{BtcSwapScript, BtcSwapTx};
 use crate::swaps::fees::estimate_claim_fee;
 use crate::swaps::liquid::{
-    decode_swap_output, LiquidSwapScript, LiquidSwapTx, PreparedLiquidSpend,
+    decode_swap_output, LiquidFeeOutputClaim, LiquidSwapScript, LiquidSwapTx, PreparedLiquidSpend,
 };
 use crate::swaps::rgb::{PreparedRgbSpend, RgbSpendFunding};
 use crate::swaps::signing::{KeypairSigner, SpendSigner};
@@ -1249,6 +1249,124 @@ impl SwapScript {
             params.funding,
             params.max_fee,
         )
+    }
+
+    /// Claim an L-USDT lockup that carries an L-BTC claim-fee output, paying
+    /// the network fee from that output: no wallet input, no L-BTC needed.
+    ///
+    /// `fee_output_sat` is the create response's `claim_fee_output.amount`
+    /// (validate it with [`crate::swaps::boltz::ClaimFeeOutput::validated_amount`]).
+    /// `params.fee` is ignored: the claim pays the whole fee output. The
+    /// lockup goes through the same chain checks as [`Self::construct_claim`].
+    pub async fn construct_liquid_fee_output_claim(
+        &self,
+        preimage: &Preimage,
+        fee_output_sat: u64,
+        params: SwapTransactionParams<'_>,
+    ) -> Result<BtcLikeTransaction, Error> {
+        let (keys, params) = params.split();
+        self.construct_liquid_fee_output_claim_with_signer(
+            preimage,
+            fee_output_sat,
+            params,
+            &KeypairSigner::new(keys),
+        )
+        .await
+    }
+
+    /// [`Self::construct_liquid_fee_output_claim`] with the swap key behind a
+    /// [`SpendSigner`].
+    pub async fn construct_liquid_fee_output_claim_with_signer(
+        &self,
+        preimage: &Preimage,
+        fee_output_sat: u64,
+        params: SpendParams<'_>,
+        signer: &dyn SpendSigner,
+    ) -> Result<BtcLikeTransaction, Error> {
+        let script = match &self.script {
+            SwapScriptImpl::Liquid(script) if script.requires_caller_funded_pset() => {
+                script.as_ref().clone()
+            }
+            _ => {
+                return Err(Error::Protocol(
+                    "A claim-fee output claim is only for non-L-BTC Liquid lockups".to_string(),
+                ))
+            }
+        };
+        if params
+            .options
+            .as_ref()
+            .is_some_and(|options| !options.additional_outputs.is_empty())
+        {
+            return Err(Error::Protocol(
+                "A claim-fee output claim takes no additional outputs".to_string(),
+            ));
+        }
+        let liquid_client = params.chain_client.require_liquid_client()?;
+        let claim_policy = params
+            .options
+            .as_ref()
+            .map(|o| o.claim_policy.clone())
+            .unwrap_or_default();
+        let lockup_tx = params.options.as_ref().and_then(|o| o.lockup_tx.clone());
+        if params
+            .options
+            .as_ref()
+            .is_none_or(|o| o.broadcast_lockup_tx)
+        {
+            if let Some(lockup_tx) = &lockup_tx {
+                params.chain_client.try_broadcast_tx(lockup_tx).await?;
+            }
+        }
+        let lockup_tx = lockup_tx
+            .as_ref()
+            .map(|tx| {
+                tx.as_liquid().cloned().ok_or(Error::Generic(
+                    "Lockup transaction is not a Liquid transaction".to_string(),
+                ))
+            })
+            .transpose()?;
+        let utxo = script
+            .fetch_swap_utxo(
+                lockup_tx.as_ref(),
+                liquid_client,
+                params.boltz_api,
+                &params.swap_id,
+                SwapTxKind::Claim,
+            )
+            .await?;
+        if self.boltz_lockup.is_some() {
+            let context = script.resolved_asset_context(liquid_client.network());
+            let secrets =
+                decode_swap_output(&utxo.1, script.blinding_secret(), context.swap_asset)?;
+            self.validate_lockup_amount(Amount::from_sat(secrets.value))?;
+        }
+        claim_policy
+            .ensure_liquid_claimable(
+                liquid_client,
+                &utxo.0,
+                &utxo.1.script_pubkey,
+                script.locktime,
+            )
+            .await?;
+        // The fee output is read from the chain client's copy of the lockup
+        // transaction the asset output was found in.
+        let lockup_tx = match lockup_tx {
+            Some(tx) if tx.txid() == utxo.0.txid => tx,
+            _ => liquid_client.get_tx(utxo.0.txid).await?,
+        };
+        let genesis_hash = liquid_client.get_genesis_hash().await?;
+        LiquidFeeOutputClaim::new(
+            script,
+            &params.output_address,
+            liquid_client.network(),
+            &lockup_tx,
+            fee_output_sat,
+            genesis_hash,
+        )?
+        .sign_with(preimage, signer)
+        .await
+        .map(BtcLikeTransaction::Liquid)
     }
 
     /// Prepare an L-USDT claim template for caller-provided policy-asset fees.
