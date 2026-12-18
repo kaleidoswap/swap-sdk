@@ -340,6 +340,7 @@ impl SwapClient {
             address_signature: swap_request.address_signature,
             referral_id: swap_request.referral_id,
             webhook: None,
+            claim_fee_output: None,
         };
         let response = self.inner.post_reverse_req(request.clone()).await?;
         if let Some(contract_id) = rgb_contract_id {
@@ -437,6 +438,7 @@ impl SwapClient {
             pair_hash: swap_request.pair_hash,
             referral_id: swap_request.referral_id,
             webhook: None,
+            claim_fee_output: None,
         };
         let response = self.inner.post_chain_req(request.clone()).await?;
         response.validate_with_currency_and_asset_context(
@@ -794,6 +796,15 @@ pub struct ChainSwapDetails {
     pub bip21: Option<String>,
     pub asset_id: Option<String>,
     pub fee_asset_id: Option<String>,
+    pub claim_fee_output: Option<ClaimFeeOutput>,
+}
+
+/// The L-BTC claim-fee output a maker's Liquid lockup carries beside a
+/// non-L-BTC asset.
+#[uniffi::remote(Record)]
+pub struct ClaimFeeOutput {
+    pub asset_id: String,
+    pub amount: u64,
 }
 
 #[uniffi::remote(Enum)]
@@ -991,6 +1002,7 @@ pub struct CreateReverseResponse {
     pub swap_auth: Option<String>,
     /// The RGB allocation the maker locks, on a `USDT-RGB` route.
     pub rgb: Option<RgbLock>,
+    pub claim_fee_output: Option<ClaimFeeOutput>,
 }
 
 #[derive(Debug, Record)]

@@ -954,6 +954,13 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
+    if (
+        lib.uniffi_kaleidoswap_checksum_method_swapscript_construct_liquid_fee_output_claim()
+        != 50654
+    ):
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
     if lib.uniffi_kaleidoswap_checksum_method_swapscript_construct_refund() != 57807:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
@@ -2377,6 +2384,13 @@ _UniffiLib.uniffi_kaleidoswap_fn_method_swapscript_construct_claim.argtypes = (
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapscript_construct_claim.restype = (
     ctypes.c_uint64
 )
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapscript_construct_liquid_fee_output_claim.argtypes = (
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapscript_construct_liquid_fee_output_claim.restype = ctypes.c_uint64
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapscript_construct_refund.argtypes = (
     ctypes.c_void_p,
     _UniffiRustBuffer,
@@ -3158,6 +3172,8 @@ _UniffiLib.uniffi_kaleidoswap_checksum_method_swapscript_construct_claim.argtype
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapscript_construct_claim.restype = (
     ctypes.c_uint16
 )
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapscript_construct_liquid_fee_output_claim.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapscript_construct_liquid_fee_output_claim.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapscript_construct_refund.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapscript_construct_refund.restype = (
     ctypes.c_uint16
@@ -4817,6 +4833,7 @@ class ChainSwapDetails:
     bip21: "typing.Optional[str]"
     asset_id: "typing.Optional[str]"
     fee_asset_id: "typing.Optional[str]"
+    claim_fee_output: "typing.Optional[ClaimFeeOutput]"
 
     def __init__(
         self,
@@ -4832,6 +4849,7 @@ class ChainSwapDetails:
         bip21: "typing.Optional[str]",
         asset_id: "typing.Optional[str]",
         fee_asset_id: "typing.Optional[str]",
+        claim_fee_output: "typing.Optional[ClaimFeeOutput]",
     ):
         self.swap_tree = swap_tree
         self.lockup_address = lockup_address
@@ -4844,9 +4862,10 @@ class ChainSwapDetails:
         self.bip21 = bip21
         self.asset_id = asset_id
         self.fee_asset_id = fee_asset_id
+        self.claim_fee_output = claim_fee_output
 
     def __str__(self):
-        return "ChainSwapDetails(swap_tree={}, lockup_address={}, server_public_key={}, timeout_block_height={}, amount={}, blinding_key={}, refund_address={}, claim_address={}, bip21={}, asset_id={}, fee_asset_id={})".format(
+        return "ChainSwapDetails(swap_tree={}, lockup_address={}, server_public_key={}, timeout_block_height={}, amount={}, blinding_key={}, refund_address={}, claim_address={}, bip21={}, asset_id={}, fee_asset_id={}, claim_fee_output={})".format(
             self.swap_tree,
             self.lockup_address,
             self.server_public_key,
@@ -4858,6 +4877,7 @@ class ChainSwapDetails:
             self.bip21,
             self.asset_id,
             self.fee_asset_id,
+            self.claim_fee_output,
         )
 
     def __eq__(self, other):
@@ -4883,6 +4903,8 @@ class ChainSwapDetails:
             return False
         if self.fee_asset_id != other.fee_asset_id:
             return False
+        if self.claim_fee_output != other.claim_fee_output:
+            return False
         return True
 
 
@@ -4901,6 +4923,7 @@ class _UniffiConverterTypeChainSwapDetails(_UniffiConverterRustBuffer):
             bip21=_UniffiConverterOptionalString.read(buf),
             asset_id=_UniffiConverterOptionalString.read(buf),
             fee_asset_id=_UniffiConverterOptionalString.read(buf),
+            claim_fee_output=_UniffiConverterOptionalTypeClaimFeeOutput.read(buf),
         )
 
     @staticmethod
@@ -4916,6 +4939,7 @@ class _UniffiConverterTypeChainSwapDetails(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.check_lower(value.bip21)
         _UniffiConverterOptionalString.check_lower(value.asset_id)
         _UniffiConverterOptionalString.check_lower(value.fee_asset_id)
+        _UniffiConverterOptionalTypeClaimFeeOutput.check_lower(value.claim_fee_output)
 
     @staticmethod
     def write(value, buf):
@@ -4930,6 +4954,7 @@ class _UniffiConverterTypeChainSwapDetails(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.write(value.bip21, buf)
         _UniffiConverterOptionalString.write(value.asset_id, buf)
         _UniffiConverterOptionalString.write(value.fee_asset_id, buf)
+        _UniffiConverterOptionalTypeClaimFeeOutput.write(value.claim_fee_output, buf)
 
 
 class ChainSwapTx:
@@ -5256,6 +5281,51 @@ class _UniffiConverterTypeClaimDetails(_UniffiConverterRustBuffer):
         _UniffiConverterUInt32.write(value.timeout_block_height, buf)
         _UniffiConverterOptionalString.write(value.blinding_key, buf)
         _UniffiConverterString.write(value.preimage_hash, buf)
+
+
+class ClaimFeeOutput:
+    """
+    The L-BTC claim-fee output a maker's Liquid lockup carries beside a
+    non-L-BTC asset.
+    """
+
+    asset_id: "str"
+    amount: "int"
+
+    def __init__(self, *, asset_id: "str", amount: "int"):
+        self.asset_id = asset_id
+        self.amount = amount
+
+    def __str__(self):
+        return "ClaimFeeOutput(asset_id={}, amount={})".format(
+            self.asset_id, self.amount
+        )
+
+    def __eq__(self, other):
+        if self.asset_id != other.asset_id:
+            return False
+        if self.amount != other.amount:
+            return False
+        return True
+
+
+class _UniffiConverterTypeClaimFeeOutput(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return ClaimFeeOutput(
+            asset_id=_UniffiConverterString.read(buf),
+            amount=_UniffiConverterUInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.asset_id)
+        _UniffiConverterUInt64.check_lower(value.amount)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.asset_id, buf)
+        _UniffiConverterUInt64.write(value.amount, buf)
 
 
 class ClientConfig:
@@ -5928,6 +5998,8 @@ class CreateReverseResponse:
     The RGB allocation the maker locks, on a `USDT-RGB` route.
     """
 
+    claim_fee_output: "typing.Optional[ClaimFeeOutput]"
+
     def __init__(
         self,
         *,
@@ -5943,6 +6015,7 @@ class CreateReverseResponse:
         fee_asset_id: "typing.Optional[str]",
         swap_auth: "typing.Optional[str]",
         rgb: "typing.Optional[RgbLock]",
+        claim_fee_output: "typing.Optional[ClaimFeeOutput]",
     ):
         self.id = id
         self.invoice = invoice
@@ -5956,9 +6029,10 @@ class CreateReverseResponse:
         self.fee_asset_id = fee_asset_id
         self.swap_auth = swap_auth
         self.rgb = rgb
+        self.claim_fee_output = claim_fee_output
 
     def __str__(self):
-        return "CreateReverseResponse(id={}, invoice={}, swap_tree={}, lockup_address={}, refund_public_key={}, timeout_block_height={}, onchain_amount={}, blinding_key={}, asset_id={}, fee_asset_id={}, swap_auth={}, rgb={})".format(
+        return "CreateReverseResponse(id={}, invoice={}, swap_tree={}, lockup_address={}, refund_public_key={}, timeout_block_height={}, onchain_amount={}, blinding_key={}, asset_id={}, fee_asset_id={}, swap_auth={}, rgb={}, claim_fee_output={})".format(
             self.id,
             self.invoice,
             self.swap_tree,
@@ -5971,6 +6045,7 @@ class CreateReverseResponse:
             self.fee_asset_id,
             _redact_secret(self.swap_auth),
             self.rgb,
+            self.claim_fee_output,
         )
 
     def __eq__(self, other):
@@ -5998,6 +6073,8 @@ class CreateReverseResponse:
             return False
         if self.rgb != other.rgb:
             return False
+        if self.claim_fee_output != other.claim_fee_output:
+            return False
         return True
 
 
@@ -6017,6 +6094,7 @@ class _UniffiConverterTypeCreateReverseResponse(_UniffiConverterRustBuffer):
             fee_asset_id=_UniffiConverterOptionalString.read(buf),
             swap_auth=_UniffiConverterOptionalString.read(buf),
             rgb=_UniffiConverterOptionalTypeRgbLock.read(buf),
+            claim_fee_output=_UniffiConverterOptionalTypeClaimFeeOutput.read(buf),
         )
 
     @staticmethod
@@ -6033,6 +6111,7 @@ class _UniffiConverterTypeCreateReverseResponse(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.check_lower(value.fee_asset_id)
         _UniffiConverterOptionalString.check_lower(value.swap_auth)
         _UniffiConverterOptionalTypeRgbLock.check_lower(value.rgb)
+        _UniffiConverterOptionalTypeClaimFeeOutput.check_lower(value.claim_fee_output)
 
     @staticmethod
     def write(value, buf):
@@ -6048,6 +6127,7 @@ class _UniffiConverterTypeCreateReverseResponse(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.write(value.fee_asset_id, buf)
         _UniffiConverterOptionalString.write(value.swap_auth, buf)
         _UniffiConverterOptionalTypeRgbLock.write(value.rgb, buf)
+        _UniffiConverterOptionalTypeClaimFeeOutput.write(value.claim_fee_output, buf)
 
 
 class CreateSubmarineRequest:
@@ -14073,6 +14153,32 @@ class _UniffiConverterOptionalTypeClaimDetails(_UniffiConverterRustBuffer):
             raise InternalError("Unexpected flag byte for optional type")
 
 
+class _UniffiConverterOptionalTypeClaimFeeOutput(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiConverterTypeClaimFeeOutput.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiConverterTypeClaimFeeOutput.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiConverterTypeClaimFeeOutput.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+
 class _UniffiConverterOptionalTypeCorridorCard(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, value):
@@ -19622,6 +19728,20 @@ class SwapScriptProtocol(typing.Protocol):
     def construct_claim(self, preimage: "Preimage", params: "SwapTransactionParams"):
         raise NotImplementedError
 
+    def construct_liquid_fee_output_claim(
+        self,
+        preimage: "Preimage",
+        fee_output_sat: "int",
+        params: "SwapTransactionParams",
+    ):
+        """
+        Claim an L-USDT lockup that carries an L-BTC claim-fee output, paying
+        the network fee from it. `fee_output_sat` is the create response's
+        `claim_fee_output.amount`; `params.fee` is ignored.
+        """
+
+        raise NotImplementedError
+
     def construct_refund(self, params: "SwapTransactionParams"):
         raise NotImplementedError
 
@@ -19784,6 +19904,40 @@ class SwapScript:
             _UniffiLib.uniffi_kaleidoswap_fn_method_swapscript_construct_claim(
                 self._uniffi_clone_pointer(),
                 _UniffiConverterTypePreimage.lower(preimage),
+                _UniffiConverterTypeSwapTransactionParams.lower(params),
+            ),
+            _UniffiLib.ffi_kaleidoswap_rust_future_poll_pointer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_complete_pointer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_free_pointer,
+            # lift function
+            _UniffiConverterTypeBtcLikeTransaction.lift,
+            # Error FFI converter
+            _UniffiConverterTypeError,
+        )
+
+    async def construct_liquid_fee_output_claim(
+        self,
+        preimage: "Preimage",
+        fee_output_sat: "int",
+        params: "SwapTransactionParams",
+    ) -> "BtcLikeTransaction":
+        """
+        Claim an L-USDT lockup that carries an L-BTC claim-fee output, paying
+        the network fee from it. `fee_output_sat` is the create response's
+        `claim_fee_output.amount`; `params.fee` is ignored.
+        """
+
+        _UniffiConverterTypePreimage.check_lower(preimage)
+
+        _UniffiConverterUInt64.check_lower(fee_output_sat)
+
+        _UniffiConverterTypeSwapTransactionParams.check_lower(params)
+
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_kaleidoswap_fn_method_swapscript_construct_liquid_fee_output_claim(
+                self._uniffi_clone_pointer(),
+                _UniffiConverterTypePreimage.lower(preimage),
+                _UniffiConverterUInt64.lower(fee_output_sat),
                 _UniffiConverterTypeSwapTransactionParams.lower(params),
             ),
             _UniffiLib.ffi_kaleidoswap_rust_future_poll_pointer,
@@ -20496,6 +20650,7 @@ __all__ = [
     "ChainSwapTxTimeout",
     "ChannelInfo",
     "ClaimDetails",
+    "ClaimFeeOutput",
     "ClientConfig",
     "ColoredRgbPsbt",
     "CorridorCard",

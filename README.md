@@ -15,7 +15,7 @@ co-signing, public raw broadcast and BOLT12 routes.
 
 | `Network` | Default maker | Bitcoin chain access |
 | --- | --- | --- |
-| `Signet` | KaleidoSwap — `maker.signet.kaleidoswap.com/v2` | KaleidoSwap — `esplora.signet.kaleidoswap.com` (Mutinynet) |
+| `Signet` | KaleidoSwap — `maker.signet.kaleidoswap.com/v2` | KaleidoSwap — `esplora.mutinynet.kaleidoswap.com` (Mutinynet) |
 | `Regtest` | local harness — `localhost:9001/v2` | `BitcoinRegtest` → local |
 | `Testnet` | **errors** — no KaleidoSwap testnet3 maker; use `Signet` | Blockstream — `blockstream.info/testnet/api` |
 | `Mainnet` | **errors** — no mainnet maker yet | Blockstream — `blockstream.info/api` |

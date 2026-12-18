@@ -1828,6 +1828,7 @@ mod tests {
             fee_asset_id: None,
             swap_auth: None,
             rgb: Some(lock_of(f)),
+            claim_fee_output: None,
         }
     }
 

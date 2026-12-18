@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- The default Bitcoin Esplora for `Signet` now uses
+  `https://esplora.mutinynet.kaleidoswap.com`. Settlement stays on Mutinynet.
 - The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
   maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
   which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its
@@ -53,6 +55,18 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- L-USDT claims without L-BTC. `CreateReverseRequest.claim_fee_output` and
+  `CreateChainRequest.claim_fee_output` (`claimFeeOutput`) ask the maker's
+  L-USDT lockup to also pay L-BTC to the same HTLC; the response's
+  `claim_fee_output` (`ClaimFeeOutput { asset_id, amount }`, under
+  `claim_details` on chain swaps) says whether it does. Check it with
+  `ClaimFeeOutput::validated_amount`. Claim such a lockup with
+  `SwapScript::construct_liquid_fee_output_claim` /
+  `constructLiquidFeeOutputClaim` (or `LiquidFeeOutputClaim` directly): a
+  script-path claim of both HTLC outputs that pays the full L-USDT amount to
+  the payout address and the whole L-BTC output as the fee, with no wallet
+  input. Without `claim_fee_output` in the response, claim with
+  `prepare_liquid_claim` as before.
 - Liquid-to-Liquid L-USDT chain swaps: `create_chain_swap` /
   `createChainSwap` accept `L-BTC -> L-USDT` and `L-USDT -> L-BTC`. The
   L-USDT side is trusted the same way as `BTC -> L-USDT`: the caller's

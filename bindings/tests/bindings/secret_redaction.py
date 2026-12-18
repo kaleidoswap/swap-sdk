@@ -43,6 +43,7 @@ def details(blinding_key):
         bip21=None,
         asset_id=None,
         fee_asset_id=None,
+        claim_fee_output=None,
     )
 
 
@@ -67,6 +68,7 @@ def reverse(blinding_key):
         blinding_key=blinding_key,
         asset_id=None,
         fee_asset_id=None,
+        claim_fee_output=None,
         swap_auth=None,
         rgb=None,
     )

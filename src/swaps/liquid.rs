@@ -2808,6 +2808,291 @@ fn convert_keypair(keys: &Keypair) -> secp256k1_musig::Keypair {
     secp256k1_musig::Keypair::from_secret_bytes(keys.secret_bytes()).expect("keypair size matches")
 }
 
+/// Liquid's minimum relay fee rate, in sat per 1000 vbytes.
+const LIQUID_MIN_RELAY_FEE_SAT_PER_KVB: u64 = 100;
+
+/// A claim of a non-L-BTC Liquid lockup (L-USDT) that pays its network fee
+/// from the L-BTC claim-fee output the maker's lockup carries beside the
+/// asset, so the claiming wallet needs no L-BTC.
+///
+/// The maker adds that output when the create request sets
+/// `claimFeeOutput`; the response's `claimFeeOutput.amount` (top level on a
+/// reverse swap, under `claimDetails` on a chain swap) is the value to pass
+/// to [`Self::new`]. The claim spends both HTLC outputs by script path,
+/// pays the full asset amount to the payout address and the whole L-BTC
+/// output as the fee. Explicit (unblinded) lockups only, as the KaleidoSwap
+/// maker mints them.
+#[derive(Debug, Clone)]
+pub struct LiquidFeeOutputClaim {
+    swap_script: LiquidSwapScript,
+    output_address: Address,
+    asset_input: (OutPoint, TxOut),
+    fee_input: (OutPoint, TxOut),
+    genesis_hash: BlockHash,
+}
+
+impl LiquidFeeOutputClaim {
+    /// Find the asset and fee outputs of `lockup_tx` for `swap_script`.
+    ///
+    /// The asset output must pay the swap script in the swap asset with the
+    /// exact expected amount, as for every claim. The fee output must pay the
+    /// same script, explicitly, `fee_output_sat` of the policy asset.
+    pub fn new(
+        swap_script: LiquidSwapScript,
+        output_address: &str,
+        network: LiquidChain,
+        lockup_tx: &Transaction,
+        fee_output_sat: u64,
+        genesis_hash: BlockHash,
+    ) -> Result<Self, Error> {
+        if !swap_script.requires_caller_funded_pset() {
+            return Err(Error::Protocol(
+                "A claim-fee output claim is only for non-L-BTC Liquid lockups".to_string(),
+            ));
+        }
+        if swap_script.swap_type == SwapType::Submarine {
+            return Err(Error::Protocol(
+                "Claim transactions cannot be constructed for Submarine swaps.".to_string(),
+            ));
+        }
+        if swap_script.blinding_key.is_some() {
+            return Err(Error::Protocol(
+                "A claim-fee output claim needs an explicit (unblinded) lockup".to_string(),
+            ));
+        }
+        if fee_output_sat == 0 {
+            return Err(Error::Protocol(
+                "The claim-fee output must be greater than zero".to_string(),
+            ));
+        }
+        let output_address = parse_output_address(output_address, network)?;
+        let txid = lockup_tx.txid();
+        let outputs = || {
+            lockup_tx
+                .output
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(move |(vout, output)| (OutPoint::new(txid, vout as u32), output))
+        };
+        let asset_input = swap_script
+            .select_utxo(outputs(), network, Some(txid), SwapTxKind::Claim)?
+            .ok_or(Error::Protocol(
+                "No Liquid UTXO matched script, asset, amount, and transaction".to_string(),
+            ))?;
+        let script_pubkey = swap_script.to_address(network)?.script_pubkey();
+        let policy_asset = swap_script.resolved_asset_context(network).policy_asset;
+        let fee_input = outputs()
+            .find(|(outpoint, output)| {
+                *outpoint != asset_input.0
+                    && output.script_pubkey == script_pubkey
+                    && output.asset == Asset::Explicit(policy_asset)
+                    && output.value == Value::Explicit(fee_output_sat)
+            })
+            .ok_or(Error::Protocol(format!(
+                "The lockup has no explicit {fee_output_sat} sat L-BTC claim-fee output"
+            )))?;
+        Ok(Self {
+            swap_script,
+            output_address,
+            asset_input,
+            fee_input,
+            genesis_hash,
+        })
+    }
+
+    /// The asset HTLC output this claim spends.
+    pub fn asset_outpoint(&self) -> OutPoint {
+        self.asset_input.0
+    }
+
+    /// The L-BTC claim-fee output this claim spends.
+    pub fn fee_outpoint(&self) -> OutPoint {
+        self.fee_input.0
+    }
+
+    /// The fee the claim pays: the whole claim-fee output.
+    pub fn fee(&self) -> u64 {
+        match self.fee_input.1.value {
+            Value::Explicit(value) => value,
+            _ => 0,
+        }
+    }
+
+    /// Build and sign the claim with the swap key.
+    pub async fn sign(&self, preimage: &Preimage, keys: &Keypair) -> Result<Transaction, Error> {
+        self.sign_with(preimage, &KeypairSigner::new(*keys)).await
+    }
+
+    /// [`Self::sign`] with the swap key behind a [`SpendSigner`].
+    pub async fn sign_with(
+        &self,
+        preimage: &Preimage,
+        signer: &dyn SpendSigner,
+    ) -> Result<Transaction, Error> {
+        let preimage_bytes = preimage.bytes.ok_or(Error::Protocol(
+            "Preimage bytes not available - cannot claim without actual preimage".to_string(),
+        ))?;
+        let claim_script = self.swap_script.claim_script();
+        let control_block = self
+            .swap_script
+            .taproot_spendinfo()?
+            .control_block(&(claim_script.clone(), LeafVersion::default()))
+            .ok_or_else(|| Error::Taproot("Could not create control block".to_string()))?;
+        let witness = |signature: &[u8]| {
+            let mut script_witness = Witness::new();
+            script_witness.push(signature);
+            script_witness.push(preimage_bytes);
+            script_witness.push(claim_script.as_bytes());
+            script_witness.push(control_block.serialize());
+            TxInWitness {
+                amount_rangeproof: RangeProof::EMPTY,
+                inflation_keys_rangeproof: RangeProof::EMPTY,
+                script_witness: script_witness.to_vec().into(),
+                pegin_witness: elements::PeginWitness::EMPTY,
+            }
+        };
+        let input = |outpoint: OutPoint| TxIn {
+            sequence: Sequence::ZERO,
+            previous_output: outpoint,
+            script_sig: Script::new(),
+            witness: witness(&STUB_SIGNATURE),
+            is_pegin: false,
+            asset_issuance: AssetIssuance::default(),
+        };
+        let mut tx = Transaction {
+            version: 2,
+            lock_time: LockTime::ZERO,
+            input: vec![input(self.asset_input.0), input(self.fee_input.0)],
+            output: vec![
+                self.payout_output()?,
+                TxOut::new_fee(self.fee(), self.policy_asset()),
+            ],
+        };
+
+        // Size with stub signatures: a real one is the same length.
+        let min_fee = (tx_size(&tx, false) as u64)
+            .saturating_mul(LIQUID_MIN_RELAY_FEE_SAT_PER_KVB)
+            .div_ceil(1_000);
+        if self.fee() < min_fee {
+            return Err(Error::Protocol(format!(
+                "The {} sat claim-fee output is below the {min_fee} sat this claim needs to relay",
+                self.fee()
+            )));
+        }
+
+        let leaf_hash = TapLeafHash::from_script(&claim_script, LeafVersion::default());
+        let prevouts = [&self.asset_input.1, &self.fee_input.1];
+        for index in 0..tx.input.len() {
+            let sighash = SighashCache::new(&tx).taproot_script_spend_signature_hash(
+                index,
+                &Prevouts::All(&prevouts),
+                leaf_hash,
+                SchnorrSighashType::Default,
+                self.genesis_hash,
+            )?;
+            let sig = SchnorrSig {
+                sig: script_path_signature(signer, *sighash.as_byte_array()).await?,
+                hash_ty: SchnorrSighashType::Default,
+            };
+            tx.input[index].witness = witness(&sig.to_vec());
+        }
+        Ok(tx)
+    }
+
+    fn policy_asset(&self) -> elements::AssetId {
+        match self.fee_input.1.asset {
+            Asset::Explicit(asset) => asset,
+            _ => unreachable!("the fee input was selected as explicit"),
+        }
+    }
+
+    /// The full asset amount to the payout address, blinded when the address
+    /// is confidential.
+    fn payout_output(&self) -> Result<TxOut, Error> {
+        let (asset_id, value) = match (&self.asset_input.1.asset, &self.asset_input.1.value) {
+            (Asset::Explicit(asset), Value::Explicit(value)) => (*asset, *value),
+            _ => {
+                return Err(Error::Protocol(
+                    "A claim-fee output claim needs an explicit lockup".to_string(),
+                ))
+            }
+        };
+        let script_pubkey = self.output_address.script_pubkey();
+        let Some(blinding_pubkey) = self.output_address.blinding_pubkey else {
+            let dust = bitcoin::Script::from_bytes(script_pubkey.as_bytes())
+                .minimal_non_dust()
+                .to_sat();
+            if value < dust {
+                return Err(Error::Protocol(format!(
+                    "Explicit output of {value} sat is below the {dust} sat dust threshold"
+                )));
+            }
+            return Ok(TxOut {
+                script_pubkey,
+                value: Value::Explicit(value),
+                asset: Asset::Explicit(asset_id),
+                nonce: elements::confidential::Nonce::Null,
+                witness: TxOutWitness::default(),
+            });
+        };
+
+        // Both inputs are explicit, so their blinding factors are zero; the
+        // explicit fee output is the other output the last blinder balances.
+        let secp = Secp256k1::new();
+        let mut rng = OsRng;
+        let explicit_secrets = |asset, value| {
+            TxOutSecrets::new(
+                asset,
+                AssetBlindingFactor::zero(),
+                value,
+                ValueBlindingFactor::zero(),
+            )
+        };
+        let input_secrets = [
+            explicit_secrets(asset_id, value),
+            explicit_secrets(self.policy_asset(), self.fee()),
+        ];
+        let input_blinding_factors: Vec<_> = input_secrets
+            .iter()
+            .map(|s| (s.value, s.asset_bf, s.value_bf))
+            .collect();
+        let output_blinding_factors = [(
+            self.fee(),
+            AssetBlindingFactor::zero(),
+            ValueBlindingFactor::zero(),
+        )];
+        let out_abf = AssetBlindingFactor::new(&mut rng);
+        let (blinded_asset, surjection_proof) =
+            Asset::Explicit(asset_id).blind(&mut rng, &secp, out_abf, &input_secrets)?;
+        let out_vbf = ValueBlindingFactor::last(
+            &secp,
+            value,
+            out_abf,
+            &input_blinding_factors,
+            &output_blinding_factors,
+        );
+        let (blinded_value, nonce, rangeproof) = Value::Explicit(value).blind(
+            &secp,
+            out_vbf,
+            blinding_pubkey,
+            SecretKey::new(&mut rng),
+            &script_pubkey,
+            &elements::RangeProofMessage::new(asset_id, out_abf),
+        )?;
+        Ok(TxOut {
+            script_pubkey,
+            value: blinded_value,
+            asset: blinded_asset,
+            nonce,
+            witness: TxOutWitness {
+                surjection_proof,
+                rangeproof,
+            },
+        })
+    }
+}
+
 fn tx_size(tx: &Transaction, is_discount_ct: bool) -> usize {
     match is_discount_ct {
         true => tx.discount_vsize(),
@@ -3302,6 +3587,180 @@ mod tests {
             Value::Confidential(commitment) => commitment,
             _ => unreachable!("new_confidential_from_assetid always commits"),
         }
+    }
+
+    fn fee_output_claim_fixture(
+        fee_output_sat: u64,
+    ) -> (
+        LiquidSwapScript,
+        Transaction,
+        Keypair,
+        Preimage,
+        elements::AssetId,
+    ) {
+        let network = LiquidChain::LiquidRegtest;
+        let swap_asset = elements::AssetId::from_str(
+            "1111111111111111111111111111111111111111111111111111111111111111",
+        )
+        .unwrap();
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let keys = Keypair::new(&secp, &mut OsRng);
+        let sender_keys = Keypair::new(&secp, &mut OsRng);
+        let preimage = Preimage::random();
+        let script = LiquidSwapScript {
+            swap_type: SwapType::ReverseSubmarine,
+            side: None,
+            funding_addrs: None,
+            hashlock: preimage.hash160,
+            receiver_pubkey: PublicKey::new(keys.public_key()),
+            locktime: LockTime::from_height(200).unwrap(),
+            sender_pubkey: PublicKey::new(sender_keys.public_key()),
+            blinding_key: None,
+            asset_context: Some(LiquidAssetContext {
+                swap_asset,
+                policy_asset: network.bitcoin(),
+            }),
+            expected_amount: 5_000_000,
+        };
+        let htlc = script.to_address(network).unwrap().script_pubkey();
+        let lockup_tx = Transaction {
+            version: 2,
+            lock_time: LockTime::ZERO,
+            input: vec![],
+            output: vec![
+                explicit_output(htlc.clone(), swap_asset, 5_000_000),
+                explicit_output(htlc, network.bitcoin(), fee_output_sat),
+            ],
+        };
+        (script, lockup_tx, keys, preimage, swap_asset)
+    }
+
+    fn fee_output_claim(
+        script: LiquidSwapScript,
+        lockup_tx: &Transaction,
+        payout: &Address,
+        fee_output_sat: u64,
+    ) -> Result<LiquidFeeOutputClaim, Error> {
+        LiquidFeeOutputClaim::new(
+            script,
+            &payout.to_string(),
+            LiquidChain::LiquidRegtest,
+            lockup_tx,
+            fee_output_sat,
+            BlockHash::from_byte_array([0; 32]),
+        )
+    }
+
+    /// The claim spends both HTLC outputs, pays the full asset amount to a
+    /// confidential payout, burns the L-BTC output as the fee, balances, and
+    /// carries a valid script-path signature on each input.
+    #[macros::async_test_all]
+    async fn a_fee_output_claim_needs_no_wallet_input() {
+        let network = LiquidChain::LiquidRegtest;
+        let secp = Secp256k1::new();
+        let (script, lockup_tx, keys, preimage, swap_asset) = fee_output_claim_fixture(400);
+        let payout_blinder = ZKKeyPair::new(&secp, &mut OsRng);
+        let payout = script
+            .to_address(network)
+            .unwrap()
+            .to_confidential(payout_blinder.public_key());
+        let claim = fee_output_claim(script.clone(), &lockup_tx, &payout, 400).unwrap();
+        assert_eq!(claim.asset_outpoint().vout, 0);
+        assert_eq!(claim.fee_outpoint().vout, 1);
+        assert_eq!(claim.fee(), 400);
+
+        let tx = claim.sign(&preimage, &keys).await.unwrap();
+        assert_eq!(tx.input.len(), 2);
+        assert_eq!(tx.output.len(), 2);
+        assert!(tx.output[1].is_fee());
+        assert_eq!(tx.output[1].value, Value::Explicit(400));
+        let secrets = tx.output[0]
+            .unblind(&secp, payout_blinder.secret_key())
+            .unwrap();
+        assert_eq!((secrets.asset, secrets.value), (swap_asset, 5_000_000));
+        assert!(elements::secp256k1_zkp::verify_commitments_sum_to_equal(
+            &secp,
+            &[
+                value_commitment(&secp, &lockup_tx.output[0], swap_asset),
+                value_commitment(&secp, &lockup_tx.output[1], network.bitcoin()),
+            ],
+            &[
+                value_commitment(&secp, &tx.output[0], swap_asset),
+                value_commitment(&secp, &tx.output[1], network.bitcoin()),
+            ],
+        ));
+
+        let leaf_hash = TapLeafHash::from_script(&script.claim_script(), LeafVersion::default());
+        let prevouts = [&lockup_tx.output[0], &lockup_tx.output[1]];
+        for (index, input) in tx.input.iter().enumerate() {
+            let witness = input.witness.script_witness.clone();
+            assert_eq!(witness[1], preimage.bytes.unwrap().to_vec());
+            let sighash = SighashCache::new(&tx)
+                .taproot_script_spend_signature_hash(
+                    index,
+                    &Prevouts::All(&prevouts),
+                    leaf_hash,
+                    SchnorrSighashType::Default,
+                    BlockHash::from_byte_array([0; 32]),
+                )
+                .unwrap();
+            let sig = elements::secp256k1_zkp::schnorr::Signature::from_slice(&witness[0]).unwrap();
+            secp.verify_schnorr(
+                &sig,
+                &Message::from_digest_slice(sighash.as_byte_array()).unwrap(),
+                &keys.x_only_public_key().0,
+            )
+            .unwrap();
+        }
+    }
+
+    #[macros::async_test_all]
+    async fn a_fee_output_claim_to_an_explicit_address_stays_explicit() {
+        let (script, lockup_tx, keys, preimage, swap_asset) = fee_output_claim_fixture(400);
+        let payout = script
+            .to_address(LiquidChain::LiquidRegtest)
+            .unwrap()
+            .to_unconfidential();
+        let tx = fee_output_claim(script, &lockup_tx, &payout, 400)
+            .unwrap()
+            .sign(&preimage, &keys)
+            .await
+            .unwrap();
+        assert_eq!(tx.output[0].asset, Asset::Explicit(swap_asset));
+        assert_eq!(tx.output[0].value, Value::Explicit(5_000_000));
+    }
+
+    #[macros::async_test_all]
+    async fn a_fee_output_claim_refuses_a_missing_or_short_fee_output() {
+        let (script, lockup_tx, keys, preimage, _) = fee_output_claim_fixture(400);
+        let payout = script
+            .to_address(LiquidChain::LiquidRegtest)
+            .unwrap()
+            .to_unconfidential();
+        // The advertised amount must match the output exactly.
+        assert!(fee_output_claim(script.clone(), &lockup_tx, &payout, 401).is_err());
+        assert!(fee_output_claim(script.clone(), &lockup_tx, &payout, 0).is_err());
+
+        // An output too small to relay the claim is refused before signing.
+        let (script, lockup_tx, _, _, _) = fee_output_claim_fixture(1);
+        let error = fee_output_claim(script, &lockup_tx, &payout, 1)
+            .unwrap()
+            .sign(&preimage, &keys)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("below"), "{error}");
+    }
+
+    #[macros::test_all]
+    fn a_fee_output_claim_is_only_for_non_policy_lockups() {
+        let network = LiquidChain::LiquidRegtest;
+        let (mut script, lockup_tx, _, _, _) = fee_output_claim_fixture(400);
+        let payout = script.to_address(network).unwrap().to_unconfidential();
+        script.asset_context = Some(LiquidAssetContext {
+            swap_asset: network.bitcoin(),
+            policy_asset: network.bitcoin(),
+        });
+        assert!(fee_output_claim(script, &lockup_tx, &payout, 400).is_err());
     }
 
     /// Every blinding factor is zero, so the payout carries no proofs at all.
