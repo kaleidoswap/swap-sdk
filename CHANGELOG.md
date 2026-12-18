@@ -4,22 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Changed
+### Changed — documentation
 
-- The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
-  maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
-  which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its
-  LDK server pin is `5cb6918`.
-- The rgb-regtest example's `Cargo.lock` records the SDK at 0.19.0, so the
-  workflow's `--locked` build accepts it again after the 0.19.0 release.
+- `CHANGELOG.md` lists everything 0.19.0 shipped: the rgb-regtest maker and
+  lockfile entries and the `docs/rgb-swaps.md` guide move from
+  `[Unreleased]` into `[0.19.0]`, which also gains the `Cargo.lock`
+  dependency updates and names the maker commit the workflow builds.
+- `docs/releasing.md` no longer names a stale latest release tag or asserts
+  the state of the `release` environment's administrator bypass; it says to
+  read both before releasing.
 
-### Documentation
-
-- `docs/rgb-swaps.md` is the guide to USDT-RGB submarine and reverse swaps. It
-  replaces the design plans in `docs/`. `docs/compatibility.md` and the route
-  fixture cover the maker's public routes only.
-
-## [0.19.0] - 2026-12-11
+## [0.19.0] - 2026-12-18
 
 ### Changed
 
@@ -49,9 +44,11 @@ All notable changes to this project will be documented in this file.
 - `examples/rgb-regtest` pins rgb-lib to kaleidoswap/rgb-lib `4f6d77e`
   (rgb-lib 0.3.0-beta.8 on the fork, RGB 0.11.2-rc.3) and rgb-consensus to
   `=0.11.2-rc.3`, and passes the `ReceiveAmountPolicy` its receives now
-  take. The rgb-regtest workflow builds maker `33f63ab`
-  (kaleidoswap-maker-rs #1198): beta.8 migrates the wallet database, which
-  an older maker refuses to open.
+  take. The rgb-regtest workflow's default maker moves to `1b31d2a`, which
+  carries the same rgb-lib: beta.8 migrates the wallet database, which an
+  older maker refuses to open.
+- The rgb-regtest example's `Cargo.lock` records the SDK at 0.19.0, so the
+  workflow's `--locked` build accepts this release.
 
 ### Added
 
@@ -136,6 +133,19 @@ The npm package adds the following high-level methods.
   built with, read from its `Cargo.lock` at build time, instead of a
   hand-kept one that had fallen behind the pin; the native run takes the
   maker commit from `RGB_MAKER_REVISION`, which both runs now require.
+
+### Changed — dependencies
+
+- `Cargo.lock` moves to tokio 1.54.1 and rustix 1.1.6, which clear
+  RUSTSEC-2026-0386 and RUSTSEC-2026-0486. The Python wheels and the React
+  Native libraries are built from this lockfile. Lockfile only; no manifest
+  changes.
+
+### Changed — documentation
+
+- `docs/rgb-swaps.md` is the guide to USDT-RGB submarine and reverse swaps. It
+  replaces the design plans in `docs/`. `docs/compatibility.md` and the route
+  fixture cover the maker's public routes only.
 
 ## [0.18.0] - 2026-12-02
 
