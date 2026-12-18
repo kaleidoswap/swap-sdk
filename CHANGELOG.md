@@ -6,8 +6,6 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- The default Bitcoin Esplora for `Signet` now uses
-  `https://esplora.mutinynet.kaleidoswap.com`. Settlement stays on Mutinynet.
 - The rgb-regtest workflow's default maker moves to `1b31d2a`, the commit
   maker PR #1198 landed as on `dev`, from that PR's branch head `33f63ab`,
   which `dev` doesn't contain. It carries the same rgb-lib `4f6d77e`; its
@@ -19,6 +17,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- The default Bitcoin Esplora for `Signet` now uses
+  `https://esplora.mutinynet.kaleidoswap.com`. Settlement stays on Mutinynet.
 - TypeScript: the `kaleidoswap/arkade` venue's optional peers are capped at
   `@arkade-os/sdk <0.5.22` and `@arkade-os/swap <0.1.24`. Those releases
   remove `requestLightningSend` and `requestLightningReceive`, which the venue
@@ -105,6 +105,24 @@ All notable changes to this project will be documented in this file.
   `CreateChainResponse::validate_timeouts`. A lockup the counterparty funds
   must leave at least six hours to claim; a lockup the user funds must be
   refundable within fourteen days and not already.
+
+### Added — TypeScript swaps in one call
+
+The npm package adds the following high-level methods.
+
+- `kaleido.swap({ from, to, fromAmount | toAmount | invoice, destination,
+  refundAddress })` quotes and starts in one call. A refusal rejects with a
+  `SwapError` (`PAIR_UNAVAILABLE`, `AMOUNT_OUT_OF_LIMITS` or
+  `MAKER_REJECTED`). `swap(id)` still looks a swap up.
+- `kaleido.swap(quote, options)` starts what `quote` priced: `start`, taking
+  the answer as returned, so a refusal rejects there with the same codes.
+- `quote` also takes `{ from, to }` with exactly one of `fromAmount`,
+  `toAmount` or `invoice`, the words a `Quote` answers with.
+- `Swap` gains `deposit` (`{ kind: "lightning", invoice }` or
+  `{ kind: "onchain", address, amount, uri? }`), `status` and `updates()`
+  (six states, see `statusOf`), and `completed()`.
+- `createKaleidoSwap` takes `mnemonic` in place of `signer`, and on the Node
+  entry a directory path as `store`.
 
 ### Fixed
 
