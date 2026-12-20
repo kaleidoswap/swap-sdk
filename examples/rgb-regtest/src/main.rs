@@ -339,6 +339,7 @@ async fn run() -> Result<()> {
             referral_id: None,
             webhook: None,
             pair_hash: Some(pair_hash),
+            claim_fee_output: None,
         })
         .await)?;
     sdk(reverse.validate_rgb(&preimage, &pk, CHAIN, asset))?;
