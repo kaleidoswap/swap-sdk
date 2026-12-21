@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and
+  `serde_derive` 1.0.230, `pin-project-lite` 0.2.19 and `chacha20` 0.10.2,
+  replacing yanked releases in `Cargo.lock`.
+- `examples/rgb-regtest` builds again: its reverse create sets the
+  `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0.
+
 ### Changed — documentation
 
 - `CHANGELOG.md` lists everything 0.19.0 shipped: the rgb-regtest maker and
