@@ -854,6 +854,10 @@ impl LiquidSwapScript {
         // reached the correctly identified HTLC, of any asset.
         let require_exact_amount = tx_kind == SwapTxKind::Claim;
         let mut first_validation_error = None;
+        // A refund prefers the output of the quoted amount and otherwise takes
+        // the largest, so a small output someone else sent to the address
+        // does not stand in for the deposit.
+        let mut largest: Option<(u64, OutPoint, TxOut)> = None;
 
         for (outpoint, output) in candidates {
             if output.script_pubkey != address.script_pubkey()
@@ -863,11 +867,16 @@ impl LiquidSwapScript {
             }
 
             match decode_swap_output(&output, self.blinding_secret(), context.swap_asset) {
-                Ok(secrets)
-                    if secrets.value == self.expected_amount
-                        || (!require_exact_amount && secrets.value > 0) =>
-                {
+                Ok(secrets) if secrets.value == self.expected_amount => {
                     return Ok(Some((outpoint, output)));
+                }
+                Ok(secrets) if !require_exact_amount && secrets.value > 0 => {
+                    if largest
+                        .as_ref()
+                        .is_none_or(|(value, ..)| secrets.value > *value)
+                    {
+                        largest = Some((secrets.value, outpoint, output));
+                    }
                 }
                 Ok(secrets) => {
                     first_validation_error.get_or_insert_with(|| {
@@ -883,7 +892,9 @@ impl LiquidSwapScript {
             }
         }
 
-        if let Some(error) = first_validation_error {
+        if let Some((_, outpoint, output)) = largest {
+            Ok(Some((outpoint, output)))
+        } else if let Some(error) = first_validation_error {
             Err(error)
         } else {
             Ok(None)
@@ -4329,6 +4340,25 @@ mod tests {
                     SwapTxKind::Refund,
                 )
                 .is_err());
+
+            // Among several outputs a refund takes the quoted amount, and
+            // without one the largest, wherever it sits in the list.
+            let at = |vout| OutPoint::new(elements::Txid::from_byte_array([0; 32]), vout);
+            let pick = |values: &[u64]| {
+                let candidates = values
+                    .iter()
+                    .enumerate()
+                    .map(|(vout, value)| (at(vout as u32), lockup(*value)))
+                    .collect::<Vec<_>>();
+                script
+                    .select_utxo(candidates, network, None, SwapTxKind::Refund)
+                    .unwrap()
+                    .unwrap()
+                    .0
+            };
+            assert_eq!(pick(&[1, 42, 63]), at(1));
+            assert_eq!(pick(&[1, 21, 5]), at(1));
+            assert_eq!(pick(&[0, 7]), at(1));
         }
     }
 

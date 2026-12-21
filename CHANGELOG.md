@@ -24,7 +24,9 @@ All notable changes to this project will be documented in this file.
   selection, `PreparedLiquidSpend::new` and `prepare_liquid_refund` no
   longer require the quoted amount; a lockup of zero is still refused, and
   the funded PSET must pay exactly what the lockup holds. Claims still
-  require the exact amount (#205).
+  require the exact amount (#205). Among several outputs at the lockup
+  address, a Liquid refund takes the one of the quoted amount, and without
+  one the largest, instead of the first.
 - Maker constructors now return errors for invalid endpoints. They require
   HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
   Reconnects use capped, jittered backoff.
