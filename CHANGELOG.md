@@ -26,6 +26,13 @@ All notable changes to this project will be documented in this file.
   the state of the `release` environment's administrator bypass; it says to
   read both before releasing.
 
+### Changed — React Native
+
+- `kaleidoswap-react-native/arkade` re-exports `kaleidoswap/arkade` instead of
+  the deprecated `@kaleidorg/swap-sdk/arkade`. The optional peer dependencies
+  are now `kaleidoswap`, `@arkade-os/sdk` and `@arkade-os/swap`, with the
+  `@arkade-os/*` ranges of the `kaleidoswap` package.
+
 ## [0.19.0] - 2026-12-18
 
 ### Changed
