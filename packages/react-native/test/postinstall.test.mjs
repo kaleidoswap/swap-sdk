@@ -22,21 +22,6 @@ function installedPackage(digest = "b".repeat(64)) {
   for (const script of ["postinstall.mjs", "native-artifacts.mjs"]) {
     cpSync(join(packageRoot, "scripts", script), join(root, "scripts", script));
   }
-  // postinstall imports extract-zip at module load. None of these cases reaches
-  // extraction — they end before an archive is on disk — so a stub keeps the
-  // test self-contained instead of requiring an install in the temp root. The
-  // real extraction path is covered by the release pipeline's install smoke.
-  const stubModule = join(root, "node_modules", "extract-zip");
-  mkdirSync(stubModule, { recursive: true });
-  writeFileSync(
-    join(stubModule, "package.json"),
-    JSON.stringify({ name: "extract-zip", version: "0.0.0", type: "module", main: "index.js" }),
-  );
-  writeFileSync(
-    join(stubModule, "index.js"),
-    "export default async function extract() {\n" +
-      "  throw new Error('stub extract-zip must not be reached');\n}\n",
-  );
   writeFileSync(join(root, "package.json"), JSON.stringify({ version: VERSION }));
   writeFileSync(
     join(root, "native-artifacts.json"),

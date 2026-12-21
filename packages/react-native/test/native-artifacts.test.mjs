@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
-import { readFile, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+
+import yazl from "yazl";
 
 import {
   ARCHIVES,
   download,
   allowsMissingNativeLibraries,
+  extractArchive,
   unreachableArchiveError,
   unreachableArchiveWarning,
   validateManifest,
@@ -165,4 +168,55 @@ test("download retries a connection that never answers", async () => {
   assert.equal(calls, 2);
   assert.equal(await readFile(destination, "utf8"), "archive");
   await rm(destination, { force: true });
+});
+
+/** Write a zip whose entries are `[name, contents, options]`, and return its path. */
+async function zipOf(dir, entries) {
+  const zip = new yazl.ZipFile();
+  for (const [name, contents, options] of entries) {
+    if (name.endsWith("/")) zip.addEmptyDirectory(name, options);
+    else zip.addBuffer(Buffer.from(contents), name, options);
+  }
+  zip.end();
+  const chunks = [];
+  for await (const chunk of zip.outputStream) chunks.push(chunk);
+  const archive = join(dir, "archive.zip");
+  await writeFile(archive, Buffer.concat(chunks));
+  return archive;
+}
+
+test("extractArchive unpacks files and directories below the target", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "kaleidoswap-extract-"));
+  const archive = await zipOf(dir, [
+    ["build/", ""],
+    ["build/lib/libkaleidoswap.a", "native"],
+  ]);
+  const out = join(dir, "out");
+  await extractArchive(archive, out);
+  assert.equal(await readFile(join(out, "build/lib/libkaleidoswap.a"), "utf8"), "native");
+  await rm(dir, { recursive: true, force: true });
+});
+
+test("extractArchive refuses a symlink entry", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "kaleidoswap-extract-"));
+  const archive = await zipOf(dir, [["link", "/etc", { mode: 0o120777 }]]);
+  const out = join(dir, "out");
+  await assert.rejects(extractArchive(archive, out), /refusing symlink entry link/);
+  await assert.rejects(lstat(join(out, "link")), { code: "ENOENT" });
+  await rm(dir, { recursive: true, force: true });
+});
+
+test("extractArchive refuses an entry that leaves the target", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "kaleidoswap-extract-"));
+  const archive = await zipOf(dir, [["zz/escaped", "outside"]]);
+  // yazl will not write a parent-relative name, so rename it in place: the
+  // name is stored in both the local header and the central directory.
+  const bytes = await readFile(archive);
+  await writeFile(
+    archive,
+    Buffer.from(bytes.toString("latin1").replaceAll("zz/escaped", "../escaped"), "latin1"),
+  );
+  await assert.rejects(extractArchive(archive, join(dir, "out")));
+  await assert.rejects(stat(join(dir, "escaped")), { code: "ENOENT" });
+  await rm(dir, { recursive: true, force: true });
 });
