@@ -1,0 +1,6 @@
+# `ubrn` runs clang-format over the C++ it generates when the tool is
+# installed, which it is on the Linux runners and not on the macOS ones.
+# Turning it off keeps the Android and the iOS build byte-identical, and the
+# published sources the same as before the builds were split.
+DisableFormat: true
+SortIncludes: Never
