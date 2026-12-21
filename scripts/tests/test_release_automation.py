@@ -1531,6 +1531,37 @@ class WorkflowInvariantTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "peeled"):
             workflow.validate(contents, build_contents=changed)
 
+    def test_react_native_halves_share_the_composite_action(self) -> None:
+        contents = (ROOT / ".github/workflows/release.yaml").read_text()
+        build = (ROOT / ".github/workflows/release-build.yaml").read_text()
+        for platform in ("android", "ios"):
+            with self.subTest(platform=platform):
+                changed = build.replace(
+                    f"          platform: {platform}\n", "          platform: other\n"
+                )
+                self.assertNotEqual(changed, build)
+                with self.assertRaisesRegex(ValueError, "shared composite action"):
+                    workflow.validate(contents, build_contents=changed)
+        independent = build.replace(
+            "      - preflight\n      - react-native-android\n", "      - preflight\n"
+        )
+        self.assertNotEqual(independent, build)
+        with self.assertRaisesRegex(ValueError, "depend on react-native-android"):
+            workflow.validate(contents, build_contents=independent)
+
+    def test_cross_compiled_wheel_is_installed_before_release_ready(self) -> None:
+        contents = (ROOT / ".github/workflows/release.yaml").read_text()
+        build = (ROOT / ".github/workflows/release-build.yaml").read_text()
+        for snippet in (
+            "      - python-wheel-macos-aarch64-smoke\n",
+            "          name: release-build-python-wheel-macos-aarch64\n",
+        ):
+            with self.subTest(snippet=snippet.strip()):
+                changed = build.replace(snippet, "")
+                self.assertNotEqual(changed, build)
+                with self.assertRaisesRegex(ValueError, "native runner"):
+                    workflow.validate(contents, build_contents=changed)
+
     def test_rehearsal_caller_cannot_request_oidc(self) -> None:
         contents = (ROOT / ".github/workflows/release.yaml").read_text()
         rehearsal = (

@@ -1,11 +1,20 @@
 name: Build the React Native bindings
 description: >-
-  Cross-compile the UniFFI bindings crate for iOS and Android, generate the
-  turbo module around it, run the package's tests and typecheck, and zip the
-  compiled archives with their SHA-256 manifest. One definition for the
-  pull-request build and the release build, so the two cannot drift.
+  Build one half of the React Native package. `platform: android`
+  cross-compiles the UniFFI bindings crate for Android, generates the turbo
+  module from it, and uploads the compiled archive with the generated sources.
+  `platform: ios` cross-compiles for iOS, generates the turbo module again,
+  refuses any generated file that differs from the Android half's copy, then
+  runs the package's tests and typecheck and writes the SHA-256 manifest for
+  both archives. One definition for the pull-request build and the release
+  build, so the two cannot drift.
 
 inputs:
+  platform:
+    description: >-
+      `android` (any runner) or `ios` (macOS, after the `android` half of the
+      same workflow run has finished)
+    required: true
   node-version:
     description: Node.js version for the package scripts and ubrn
     required: true
@@ -24,6 +33,19 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check the platform
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        case "${PLATFORM}" in
+          android|ios) ;;
+          *)
+            echo "::error::platform must be android or ios, not '${PLATFORM}'"
+            exit 1
+            ;;
+        esac
+
     - name: Set up Node
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
@@ -36,29 +58,37 @@ runs:
           ~/.cargo/registry
           ~/.cargo/git
           target
-        key: rn-bindings-${{ runner.os }}-${{ inputs.rust-toolchain }}-${{ hashFiles('**/Cargo.lock') }}
+        key: rn-bindings-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rust-toolchain }}-${{ hashFiles('**/Cargo.lock') }}
         # A lockfile change should cost an incremental build, not a cold one.
-        restore-keys: rn-bindings-${{ runner.os }}-${{ inputs.rust-toolchain }}-
+        restore-keys: rn-bindings-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rust-toolchain }}-
 
     # cargo-ndk is a build tool, not part of the artifact, so it is built with
     # the runner's own toolchain before the default is switched to the pinned
     # one below: the pin is for the crate, and cargo-ndk's supported Rust range
     # is its own business.
     - name: Install cargo-ndk
+      if: inputs.platform == 'android'
       shell: bash
       run: cargo install cargo-ndk --version "${{ inputs.cargo-ndk-version }}" --locked
 
-    - name: Set up pinned Rust with every mobile target
+    - name: Set up pinned Rust with the platform's targets
       shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
       run: |
         rustup toolchain install "${{ inputs.rust-toolchain }}" --profile minimal
-        rustup target add --toolchain "${{ inputs.rust-toolchain }}" \
-          aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios \
-          aarch64-linux-android armv7-linux-androideabi \
-          i686-linux-android x86_64-linux-android
+        if [ "${PLATFORM}" = "android" ]; then
+          rustup target add --toolchain "${{ inputs.rust-toolchain }}" \
+            aarch64-linux-android armv7-linux-androideabi \
+            i686-linux-android x86_64-linux-android
+        else
+          rustup target add --toolchain "${{ inputs.rust-toolchain }}" \
+            aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+        fi
         rustup default "${{ inputs.rust-toolchain }}"
 
     - name: Set up the NDK
+      if: inputs.platform == 'android'
       uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
       id: ndk
       with:
@@ -69,36 +99,94 @@ runs:
       working-directory: packages/react-native
       run: npm ci --ignore-scripts --no-audit --no-fund
 
-    - name: Build and generate the turbo module
+    # --- Android half -------------------------------------------------------
+
+    - name: Build for Android and generate the turbo module
+      if: inputs.platform == 'android'
       shell: bash
       working-directory: packages/react-native
       env:
         ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-      run: npm run ubrn:build
+      run: |
+        npm run ubrn:android
+        npm run ubrn:check
+
+    - name: Compress the Android archive and the generated sources
+      if: inputs.platform == 'android'
+      shell: bash
+      working-directory: packages/react-native
+      run: |
+        zip -9 -r android-artifacts.zip android/src/main/jniLibs
+        "${GITHUB_ACTION_PATH}/generated-sources.sh" pack android-generated.tar
+
+    # Not a release artifact: the iOS half of the same run consumes it, and
+    # the name stays outside the `release-build-*` pattern the release bundle
+    # is assembled from.
+    - name: Hand the Android half to the iOS half
+      if: inputs.platform == 'android'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        if-no-files-found: error
+        name: react-native-android-half
+        path: |
+          packages/react-native/android-artifacts.zip
+          packages/react-native/android-generated.tar
+        retention-days: 1
+
+    # --- iOS half, which also assembles the package -------------------------
+
+    - name: Build for iOS and generate the turbo module
+      if: inputs.platform == 'ios'
+      shell: bash
+      working-directory: packages/react-native
+      run: npm run ubrn:ios
+
+    - name: Fetch the Android half
+      if: inputs.platform == 'ios'
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: react-native-android-half
+        path: packages/react-native
+
+    # `ubrn` regenerates the C++/TypeScript glue on each platform build. The
+    # two halves now run on different runners, so this is what keeps the glue
+    # consistent between them: a file both halves generated must be
+    # byte-identical, and only then are the Android-only files added.
+    - name: Require identical generated sources and merge the Android half
+      if: inputs.platform == 'ios'
+      shell: bash
+      working-directory: packages/react-native
+      run: |
+        "${GITHUB_ACTION_PATH}/generated-sources.sh" merge android-generated.tar
+        rm android-generated.tar
+        npm run ubrn:check
 
     - name: Test the packaging scripts
+      if: inputs.platform == 'ios'
       shell: bash
       working-directory: packages/react-native
       run: npm test
 
     - name: Type-check the generated TypeScript
+      if: inputs.platform == 'ios'
       shell: bash
       working-directory: packages/react-native
       run: npm run typecheck
 
     - name: Type-check the examples against the generated module
+      if: inputs.platform == 'ios'
       shell: bash
       working-directory: packages/react-native
       run: npm run typecheck:examples
 
-    - name: Compress the native archives
+    - name: Compress the iOS archive
+      if: inputs.platform == 'ios'
       shell: bash
       working-directory: packages/react-native
-      run: |
-        zip -9 -r android-artifacts.zip android/src/main/jniLibs
-        zip -9 -r ios-artifacts.zip build
+      run: zip -9 -r ios-artifacts.zip build
 
     - name: Bind the archives to the package
+      if: inputs.platform == 'ios'
       shell: bash
       working-directory: packages/react-native
       run: npm run native:manifest
