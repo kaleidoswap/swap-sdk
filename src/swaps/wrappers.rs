@@ -1476,7 +1476,10 @@ impl SwapScript {
         let context = script.resolved_asset_context(liquid_client.network());
         let secrets = decode_swap_output(&utxo.1, script.blinding_secret(), context.swap_asset)?;
         if let Some(expected) = self.boltz_lockup {
-            self.validate_lockup_amount(Amount::from_sat(secrets.value))?;
+            // A refund returns what the lockup holds, whatever was quoted.
+            if kind == SwapTxKind::Claim {
+                self.validate_lockup_amount(Amount::from_sat(secrets.value))?;
+            }
             if expected.to_sat() != script.expected_amount {
                 return Err(Error::Protocol(
                     "Swap response amount does not match prepared Liquid spend".to_string(),
