@@ -84,8 +84,8 @@
     "smoke:package": "node scripts/smoke-react-native-package.mjs"
   },
   "dependencies": {
-    "extract-zip": "2.0.1",
-    "uniffi-bindgen-react-native": "0.29.3-1"
+    "uniffi-bindgen-react-native": "0.29.3-1",
+    "yauzl": "3.4.0"
   },
   "peerDependencies": {
     "@arkade-os/sdk": ">=0.4.74 <0.5.0",
@@ -114,7 +114,8 @@
     "react": "19.0.0",
     "react-native": "0.78.0",
     "react-native-builder-bob": "^0.40.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "yazl": "3.3.1"
   },
   "engines": {
     "node": ">=22"

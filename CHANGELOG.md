@@ -17,6 +17,10 @@ All notable changes to this project will be documented in this file.
   LDK server pin is `5cb6918`.
 - The rgb-regtest example's `Cargo.lock` records the SDK at 0.19.0, so the
   workflow's `--locked` build accepts it again after the 0.19.0 release.
+- `kaleidoswap-react-native`: the postinstall script unpacks the native
+  archives with `yauzl` 3.4.0 instead of `extract-zip` 2.0.1. It writes only
+  regular files and directories, and fails the install on a symlink entry or
+  one whose path leaves the package directory.
 
 ### Documentation
 

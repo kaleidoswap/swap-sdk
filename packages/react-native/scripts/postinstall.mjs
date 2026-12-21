@@ -3,13 +3,12 @@ import { access, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import extract from "extract-zip";
-
 import {
   ARCHIVES,
   assertNativeLibraries,
   download,
   allowsMissingNativeLibraries,
+  extractArchive,
   sha256,
   unreachableArchiveError,
   unreachableArchiveWarning,
@@ -74,7 +73,7 @@ try {
     console.error(unreachableArchiveWarning(details));
   } else {
     for (const { destination } of archives) {
-      await extract(destination, { dir: packageRoot });
+      await extractArchive(destination, packageRoot);
     }
     await assertNativeLibraries(packageRoot, stat);
   }
