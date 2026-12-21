@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
+import { dirname, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
-import { finished } from "node:stream/promises";
+import { finished, pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export const ARCHIVES = ["android-artifacts.zip", "ios-artifacts.zip"];
@@ -171,5 +172,65 @@ export async function assertNativeLibraries(root, stat) {
   }
   if (missing.length > 0) {
     throw new Error(`native libraries missing after extraction: ${missing.join(", ")}`);
+  }
+}
+
+const S_IFMT = 0o170000;
+const S_IFLNK = 0o120000;
+
+/**
+ * Unpack `archive` into `dir`, writing only regular files and directories
+ * below `dir`. A symlink entry, or one whose path resolves outside `dir`,
+ * fails the install before anything is written for it.
+ *
+ * yauzl is imported here rather than at module load so the scripts can run
+ * from a package root that has no node_modules, as the tests do.
+ */
+export async function extractArchive(archive, dir) {
+  const { default: yauzl } = await import("yauzl");
+  const root = resolve(dir);
+  const zip = await new Promise((done, fail) =>
+    yauzl.open(
+      archive,
+      { lazyEntries: true, strictFileNames: true, validateEntrySizes: true },
+      (error, opened) => (error ? fail(error) : done(opened)),
+    ),
+  );
+
+  const openEntry = (entry) =>
+    new Promise((done, fail) =>
+      zip.openReadStream(entry, (error, stream) => (error ? fail(error) : done(stream))),
+    );
+
+  const write = async (entry) => {
+    const name = entry.fileName;
+    const mode = entry.externalFileAttributes >>> 16;
+    if ((mode & S_IFMT) === S_IFLNK) {
+      throw new Error(`${archive}: refusing symlink entry ${name}`);
+    }
+    const target = resolve(root, name);
+    if (target !== root && !target.startsWith(root + sep)) {
+      throw new Error(`${archive}: entry ${name} resolves outside ${root}`);
+    }
+    if (name.endsWith("/")) {
+      await mkdir(target, { recursive: true });
+      return;
+    }
+    await mkdir(dirname(target), { recursive: true });
+    await pipeline(
+      await openEntry(entry),
+      createWriteStream(target, { mode: mode & 0o777 || 0o644 }),
+    );
+  };
+
+  try {
+    await new Promise((done, fail) => {
+      zip.on("error", fail);
+      zip.on("end", done);
+      zip.on("entry", (entry) => write(entry).then(() => zip.readEntry(), fail));
+      zip.readEntry();
+    });
+  } finally {
+    zip.close();
   }
 }

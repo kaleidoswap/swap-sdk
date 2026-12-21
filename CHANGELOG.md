@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
   replacing yanked releases in `Cargo.lock`.
 - `examples/rgb-regtest` builds again: its reverse create sets the
   `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0.
+- `kaleidoswap-react-native`: the postinstall script unpacks the native
+  archives with `yauzl` 3.4.0 instead of `extract-zip` 2.0.1. It writes only
+  regular files and directories, and fails the install on a symlink entry or
+  one whose path leaves the package directory.
 
 ### Changed — documentation
 
