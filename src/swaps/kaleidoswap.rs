@@ -2464,11 +2464,10 @@ impl Swap {
             )
         };
 
-        // A refund we broadcast ends the swap once it confirms. The maker's
-        // status never says so for a submarine swap: it stays at whatever
-        // made the swap refundable.
+        // A refund we broadcast ends the swap once it confirms, whatever the
+        // maker reports: its status never says so for a submarine swap.
         if let Some(txid) = &before.state.refund_txid {
-            if !matches!(phase, SwapPhase::Settled | SwapPhase::Refunded)
+            if phase != SwapPhase::Refunded
                 && self
                     .env
                     .flows
@@ -2482,6 +2481,38 @@ impl Swap {
                         r.phase = SwapPhase::Refunded;
                     })
                     .await;
+            }
+        }
+
+        // The maker's word does not end a submarine swap whose lockup nothing
+        // has spent: the funds are still ours to take back. It waits as
+        // `Claiming` for the maker's claim, and is refunded once the timelock
+        // matures without one.
+        if before.protocol == Protocol::BoltzSubmarine && phase == SwapPhase::Settled {
+            if before.state.refund_txid.is_some() {
+                // Our refund is out and unconfirmed. Only a spend of the
+                // lockup that is not ours says the maker claimed instead.
+                let claimed = self
+                    .env
+                    .flows
+                    .lockup_spender(&before)
+                    .await
+                    .map_err(chain_err)?
+                    .is_some_and(|spender| !spender.pays_swap);
+                if !claimed {
+                    phase = SwapPhase::Refundable;
+                }
+            } else if self.lockup_untouched(&before).await.map_err(chain_err)? {
+                funded_seen = true;
+                phase = if self
+                    .refund_timelock_open(&before)
+                    .await
+                    .map_err(chain_err)?
+                {
+                    SwapPhase::Refundable
+                } else {
+                    SwapPhase::Claiming
+                };
             }
         }
 
@@ -2540,6 +2571,22 @@ impl Swap {
             (SwapPhase::Refundable, _) => self.refund_now().await,
             _ => Ok(self.record()),
         }
+    }
+
+    /// Whether the lockup holds funds that no transaction spends, in a block
+    /// or in the mempool.
+    async fn lockup_untouched(&self, record: &SwapRecord) -> Result<bool, Error> {
+        Ok(self.env.flows.lockup_unspent(record).await?
+            && self.env.flows.lockup_spender(record).await?.is_none())
+    }
+
+    /// Whether a submarine swap's script-path refund can confirm.
+    async fn refund_timelock_open(&self, record: &SwapRecord) -> Result<bool, Error> {
+        let CreateResponse::BoltzSubmarine(r) = &record.state.response else {
+            return Ok(false);
+        };
+        let tip = u64::from(self.env.flows.lockup_tip_height(record).await?);
+        Ok(refund_timelock_matured(tip, r.timeout_block_height))
     }
 
     async fn claim_now(&self) -> Result<SwapRecord, SwapError> {
@@ -2920,15 +2967,33 @@ impl Swap {
             return Ok(record);
         }
         if record.phase.is_terminal() {
-            return Err(SwapError::for_swap(
-                SwapErrorCode::SwapFailed,
-                format!(
-                    "swap {} is {}, not refundable",
-                    record.id,
-                    record.phase.as_str()
-                ),
-                &record.id,
-            ));
+            // A swap that ended can still have funds at its lockup: a deposit
+            // that arrived late, or a claim the maker reported and never made.
+            let untouched = record.protocol == Protocol::BoltzSubmarine
+                && self.lockup_untouched(&record).await.map_err(|e| {
+                    SwapError::for_swap(
+                        SwapErrorCode::ChainUnreachable,
+                        format!("could not read the chain: {e:?}"),
+                        &record.id,
+                    )
+                })?;
+            if !untouched {
+                return Err(SwapError::for_swap(
+                    SwapErrorCode::SwapFailed,
+                    format!(
+                        "swap {} is {}, not refundable",
+                        record.id,
+                        record.phase.as_str()
+                    ),
+                    &record.id,
+                ));
+            }
+            self.persist(|r| {
+                r.phase = SwapPhase::Refundable;
+                r.state.funded_seen = true;
+            })
+            .await?;
+            return self.refund_now().await;
         }
         if let Some(tx) = record.state.pending_refund.clone() {
             return self.broadcast_saved(Spend::Refund, tx, None).await;
@@ -5955,6 +6020,121 @@ mod tests {
         assert_eq!(err.code, SwapErrorCode::SwapFailed, "{}", err.message);
         assert_eq!(swap.phase(), SwapPhase::Refundable);
         assert_eq!(*h.flows.refund_failures.lock().unwrap(), u32::MAX - 1);
+    }
+
+    #[macros::async_test_all]
+    async fn a_reported_claim_does_not_settle_a_submarine_whose_lockup_is_untouched() {
+        // The maker reports the claim; the chain shows the funds unspent.
+        let h = harness_with(
+            Arc::new(MemoryStore::new()),
+            FakeFlows {
+                lockup_funded: true,
+                ..Default::default()
+            },
+        );
+        let swap = started_submarine(&h).await;
+        h.maker.script(&["transaction.claimed"]);
+        swap.tick().await.unwrap();
+        assert_eq!(swap.phase(), SwapPhase::Claiming);
+        assert!(h.flows.refund.lock().unwrap().is_empty());
+
+        // Once a transaction spends the lockup, the report stands.
+        *h.flows.spender.lock().unwrap() = Some(LockupSpender {
+            txid: "claim".into(),
+            pays_swap: false,
+        });
+        swap.tick().await.unwrap();
+        assert_eq!(swap.phase(), SwapPhase::Settled);
+
+        // A chain it cannot read settles nothing.
+        let blind = harness();
+        let swap = started_submarine(&blind).await;
+        blind
+            .flows
+            .chain_down
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        blind.maker.script(&["invoice.paid"]);
+        let err = swap.tick().await.unwrap_err();
+        assert_eq!(err.code, SwapErrorCode::ChainUnreachable);
+        assert_eq!(swap.phase(), SwapPhase::AwaitingFunding);
+    }
+
+    #[macros::async_test_all]
+    async fn a_reported_claim_that_never_reaches_the_chain_is_refunded_at_the_timeout() {
+        let store = Arc::new(MemoryStore::new());
+        let early = harness_with(store.clone(), FakeFlows::default());
+        let id = started_submarine(&early).await.id();
+
+        // The fake lockups time out at block 200.
+        let h = harness_with(
+            store,
+            FakeFlows {
+                lockup_funded: true,
+                tip: 200,
+                refund_confirms_on: Some(1),
+                ..Default::default()
+            },
+        );
+        let swap = h.kaleido.swap(&id).await.unwrap();
+        h.maker.script(&["transaction.claimed"]);
+        let mut seen = vec![];
+        swap.watch(|p| seen.push(p)).await.unwrap_err();
+        assert_eq!(
+            seen,
+            vec![
+                SwapPhase::Refundable,
+                SwapPhase::Refunding,
+                SwapPhase::Refunded
+            ]
+        );
+        assert_eq!(h.flows.refund.lock().unwrap().len(), 1);
+    }
+
+    #[macros::async_test_all]
+    async fn refund_takes_back_funds_left_at_the_lockup_of_an_ended_swap() {
+        for status in ["transaction.claimed", "swap.expired"] {
+            let store = Arc::new(MemoryStore::new());
+            let h = harness_with(store.clone(), FakeFlows::default());
+            let swap = started_submarine(&h).await;
+            h.maker.script(&[status]);
+            swap.tick().await.unwrap();
+            assert!(swap.phase().is_terminal(), "{status}");
+            let err = swap.refund().await.unwrap_err();
+            assert_eq!(err.code, SwapErrorCode::SwapFailed, "{status}");
+
+            // The same record, read against a chain where funds sit unspent.
+            let late = harness_with(
+                store,
+                FakeFlows {
+                    lockup_funded: true,
+                    ..Default::default()
+                },
+            );
+            let swap = late.kaleido.swap(&swap.id()).await.unwrap();
+            let record = swap.refund().await.unwrap();
+            assert_eq!(record.phase, SwapPhase::Refunding, "{status}");
+            assert_eq!(late.flows.refund.lock().unwrap().len(), 1, "{status}");
+
+            // A lockup something already spends is left alone.
+            let spent = harness_with(
+                Arc::new(MemoryStore::new()),
+                FakeFlows {
+                    lockup_funded: true,
+                    spender: Mutex::new(Some(LockupSpender {
+                        txid: "claim".into(),
+                        pays_swap: false,
+                    })),
+                    ..Default::default()
+                },
+            );
+            let swap = started_submarine(&spent).await;
+            spent.maker.script(&[status]);
+            swap.tick().await.ok();
+            if swap.phase().is_terminal() {
+                swap.refund().await.unwrap_err();
+                assert!(spent.flows.refund.lock().unwrap().is_empty(), "{status}");
+            }
+        }
     }
 
     #[macros::async_test_all]

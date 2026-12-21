@@ -11,6 +11,14 @@ All notable changes to this project will be documented in this file.
   replacing yanked releases in `Cargo.lock`.
 - `examples/rgb-regtest` builds again: its reverse create sets the
   `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0.
+- High level: a submarine swap the maker reports as paid or claimed is
+  `Settled` only once a transaction spends its lockup. While nothing does,
+  it stays `Claiming`, and is refunded once the refund timelock matures. A
+  refund already broadcast is followed on the chain whatever the maker
+  reports.
+- High level: `refund` takes back funds no transaction spends at the lockup
+  of a submarine swap that already ended as `Settled` or `Failed`, such as a
+  deposit that arrived after the swap expired.
 - Maker constructors now return errors for invalid endpoints. They require
   HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
   Reconnects use capped, jittered backoff.
