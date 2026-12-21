@@ -25,6 +25,13 @@ All notable changes to this project will be documented in this file.
 - `docs/releasing.md` no longer names a stale latest release tag or asserts
   the state of the `release` environment's administrator bypass; it says to
   read both before releasing.
+- Every README opens with a short `KaleidoSwap` quickstart (quote, start,
+  follow, resume at startup) before the engine material, and the root README
+  gains a table of which routes `KaleidoSwap` serves and where each binding
+  reaches the engine for the rest. The Rust quickstart now compiles, and the
+  install table no longer names a release or a toolchain version.
+- New `simple/resume` examples for Rust (`cargo run --example simple_resume`)
+  and Python.
 
 ## [0.19.0] - 2026-12-18
 

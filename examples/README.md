@@ -20,6 +20,7 @@ and run by that name.
 | --------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `simple_submarine`    | On-chain BTC → a Lightning invoice; refunds on its own if it fails. | `KALEIDO_SWAP_MNEMONIC`, `BOLT11_INVOICE`, `REFUND_ADDRESS` |
 | `simple_reverse`      | A Lightning payment → L-BTC on Liquid; claims on its own.           | `KALEIDO_SWAP_MNEMONIC`, `LIQUID_CLAIM_ADDRESS`             |
+| `simple_resume`       | Finishes or refunds what a previous run left in the store, then follows the rest. | `KALEIDO_SWAP_MNEMONIC`                       |
 
 Their store, which holds every swap until it ends, is `examples/swaps/simple/`.
 It is gitignored; treat it as secret. It hands out each swap index exactly once,
