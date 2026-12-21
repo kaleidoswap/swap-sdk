@@ -304,9 +304,11 @@ one fails to publish.
 
 1. An owner of the `kaleidoswap` and `kaleidoswap-react-native` packages
    opens each package's settings on npmjs.com and adds a trusted publisher
-   under **Publishing access**: GitHub Actions, organization `kaleidoswap`,
-   repository `swap-sdk`, workflow `release.yaml`, environment `release`. npm does not check the entry when it is saved, and the
-   fields are case-sensitive.
+   under **Trusted publishing**: GitHub Actions, organization `kaleidoswap`,
+   repository `swap-sdk`, workflow filename `release.yaml` (the file name
+   only, with its extension), environment `release`, and `npm publish` among
+   the allowed actions. npm does not check the entry when it is saved, and
+   the fields are case-sensitive.
 2. Do this shortly before tagging: npm expires an entry that has not completed
    a publish within two days of being created.
 3. Set `NPM_PUBLISH_ENABLED=true`.
