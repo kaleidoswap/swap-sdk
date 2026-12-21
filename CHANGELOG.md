@@ -15,6 +15,10 @@ All notable changes to this project will be documented in this file.
   archives with `yauzl` 3.4.0 instead of `extract-zip` 2.0.1. It writes only
   regular files and directories, and fails the install on a symlink entry or
   one whose path leaves the package directory.
+- Release: the tag workflow's preflight refuses a commit on which a check
+  that `trunk` requires did not pass (`scripts/check_commit_checks.py`). A
+  rehearsal runs the same read against the `trunk` tip without failing on
+  it.
 
 ### Changed — documentation
 
