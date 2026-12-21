@@ -19,6 +19,12 @@ All notable changes to this project will be documented in this file.
 - High level: `refund` takes back funds no transaction spends at the lockup
   of a submarine swap that already ended as `Settled` or `Failed`, such as a
   deposit that arrived after the swap expired.
+- Liquid: a refund of a non-policy asset such as L-USDT returns the amount
+  its lockup actually holds, as BTC and L-BTC refunds already do. Refund
+  selection, `PreparedLiquidSpend::new` and `prepare_liquid_refund` no
+  longer require the quoted amount; a lockup of zero is still refused, and
+  the funded PSET must pay exactly what the lockup holds. Claims still
+  require the exact amount (#205).
 - Maker constructors now return errors for invalid endpoints. They require
   HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
   Reconnects use capped, jittered backoff.

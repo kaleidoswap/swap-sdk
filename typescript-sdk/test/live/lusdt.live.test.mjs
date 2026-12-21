@@ -262,27 +262,30 @@ describe("L-USDT", { skip }, () => {
     await broadcast(refund);
   });
 
-  test("submarine: an underpaid L-USDT lockup cannot be refunded through the SDK", async () => {
-    // Pins current behaviour: caller-funded PSET spends require the exact
-    // expected amount, refunds included.
+  test("submarine: an underpaid L-USDT lockup is refunded for the amount it holds", async () => {
     const swap = await submarine();
+    const locked = swap.response.expectedAmount / 2n;
     const lockup = await env.liquid.send(
       swap.response.address,
-      swap.response.expectedAmount / 2n,
+      locked,
       swap.asset,
     );
     await env.liquid.mine(1);
     await until(`lockup ${lockup} in the node`, () => env.liquid.knows(lockup));
-    await assert.rejects(
-      swap.script.prepareLiquidRefund({
-        ...psetParams(
-          swap.response.id,
-          (await env.liquid.explicitAddress()).address,
-        ),
-        lockupTxHex: await env.liquid.rawTransaction(lockup),
-      }),
-      /amount mismatch/,
+
+    const payout = await env.liquid.explicitAddress();
+    const prepared = await swap.script.prepareLiquidRefund({
+      ...psetParams(swap.response.id, payout.address),
+      lockupTxHex: await env.liquid.rawTransaction(lockup),
+    });
+    assert.equal(BigInt(prepared.template().amount), locked);
+    const refund = prepared.finalizeRefund(
+      await fund(prepared),
+      swap.key.secretKey,
     );
+
+    await mineTo(env.liquid, Number(swap.response.timeoutBlockHeight));
+    await broadcast(refund);
   });
   test("chain: BTC in, the maker's L-USDT lockup claimed with a funded PSET", async () => {
     const pair = await pairCard(() => env.client.chainPairs(), "BTC", "L-USDT");
