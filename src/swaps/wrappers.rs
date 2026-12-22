@@ -99,6 +99,9 @@ impl Default for ClaimPolicy {
     }
 }
 
+/// The highest height a locktime can name: a timeout no tip comes near.
+const NO_DEADLINE: u32 = 499_999_999;
+
 impl ClaimPolicy {
     pub const BITCOIN_SAFETY_MARGIN_BLOCKS: u32 = 6;
     pub const LIQUID_SAFETY_MARGIN_BLOCKS: u32 = 60;
@@ -233,6 +236,7 @@ pub struct TransactionOptions {
     broadcast_lockup_tx: bool,
     additional_outputs: Vec<(String, u64)>,
     claim_policy: ClaimPolicy,
+    preimage_out: bool,
 }
 
 impl fmt::Debug for TransactionOptions {
@@ -256,6 +260,7 @@ impl Default for TransactionOptions {
             broadcast_lockup_tx: true,
             additional_outputs: Vec::new(),
             claim_policy: ClaimPolicy::default(),
+            preimage_out: false,
         }
     }
 }
@@ -298,6 +303,15 @@ impl TransactionOptions {
     /// stuck claim of your own. See [`ClaimPolicy::allow_conflicting_spend`].
     pub fn with_allow_conflicting_spend(mut self, allow: bool) -> Self {
         self.claim_policy.allow_conflicting_spend = allow;
+        self
+    }
+
+    /// The preimage may already have been handed out, so holding the claim
+    /// back protects nothing: it is built however near the timeout is, or
+    /// past it, and over an unconfirmed spend of the lockup.
+    pub(crate) fn with_preimage_out(mut self) -> Self {
+        self.claim_policy.allow_conflicting_spend = true;
+        self.preimage_out = true;
         self
     }
 
@@ -1042,6 +1056,7 @@ impl SwapScript {
             .as_ref()
             .map(|o| o.claim_policy.clone())
             .unwrap_or_default();
+        let preimage_out = params.options.as_ref().is_some_and(|o| o.preimage_out);
         let additional_outputs =
             self.parse_additional_outputs(params.chain_client, params.options.as_ref())?;
         let cooperative = self
@@ -1089,7 +1104,11 @@ impl SwapScript {
                         chain_client,
                         &utxo.0,
                         &utxo.1.script_pubkey,
-                        script.locktime,
+                        if preimage_out {
+                            bitcoin::absolute::LockTime::from_height(NO_DEADLINE)?
+                        } else {
+                            script.locktime
+                        },
                     )
                     .await?;
 
@@ -1136,7 +1155,11 @@ impl SwapScript {
                         chain_client,
                         &utxo.0,
                         &utxo.1.script_pubkey,
-                        script.locktime,
+                        if preimage_out {
+                            elements::LockTime::from_height(NO_DEADLINE)?
+                        } else {
+                            script.locktime
+                        },
                     )
                     .await?;
 

@@ -16,9 +16,40 @@ All notable changes to this project will be documented in this file.
   it stays `Claiming`, and is refunded once the refund timelock matures. A
   refund already broadcast is followed on the chain whatever the maker
   reports.
-- High level: `refund` takes back funds no transaction spends at the lockup
-  of a submarine swap that already ended as `Settled` or `Failed`, such as a
-  deposit that arrived after the swap expired.
+- High level: once a submarine swap's refund timelock has matured, a lockup
+  nothing has spent is refunded on what the chain shows, whatever status the
+  maker reports and also when it does not answer. `refund` does the same in
+  any phase. While the maker does not answer, a confirmed spend of the lockup
+  ends the swap: `Refunded` when it is ours, `Settled` when it is the maker's.
+- High level: a submarine swap the maker reports as refunded is `Refunded`
+  only once a refund confirms or the lockup is spent; funds still there are
+  refunded.
+- High level: an unconfirmed Bitcoin claim is replaced by one at a higher
+  rate once the current estimate is over 10% above its own, within the fee
+  limit of a claim already under way. A claim the mempool dropped is signed
+  again.
+- High level: the default safety margin before the timeout applies until the
+  preimage first leaves the device, which the record now notes right before
+  it happens. From then on the claim is tried until something spends the
+  lockup. A saved claim that was never sent is not sent within the margin.
+- `SwapFlows::sign_claim` takes a `ClaimAttempt` instead of a fee rate.
+- High level: every deposit at a submarine swap's lockup address can be
+  refunded (#206). A swap is `Refunded` only once nothing refundable is left
+  there. On a swap that already ended, `Settled` too, `refund` takes back
+  another deposit or one that arrived late; after the maker's claim, once the
+  timelock matures. A swap whose lockup the maker also claimed ends `Settled`.
+- Bitcoin: a refund of several deposits leaves out those another transaction
+  already spends.
+- High level: a reverse swap reads the claim fee before it hands out the
+  invoice. `start` returns `FeeTooHigh` when the claim would be over the fee
+  limit, and `ChainUnreachable` when the estimate cannot be read.
+- High level: a reverse swap whose claim was never started is `Failed` once
+  its lockup times out, whatever the maker reports and also when it does not
+  answer.
+- High level: a claim already under way is broadcast even when the store
+  cannot save it first.
+- `SwapFlows` requires `lockup_outputs`, and `AddressSpend` lists the outputs
+  a transaction spends.
 - Liquid: a refund of a non-policy asset such as L-USDT returns the amount
   its lockup actually holds, as BTC and L-BTC refunds already do. Refund
   selection, `PreparedLiquidSpend::new` and `prepare_liquid_refund` no

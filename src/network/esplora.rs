@@ -512,6 +512,8 @@ async fn fetch_has_tx(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddressSpend {
     pub txid: String,
+    /// The outputs it spends, as txid and index.
+    pub inputs: Vec<(String, u32)>,
     /// The hex scripts its outputs pay, in output order.
     pub output_scripts: Vec<String>,
 }
@@ -535,9 +537,11 @@ async fn fetch_address_spends(
             body.trim()
         )));
     }
-    let txs: Vec<AddressTx> = serde_json::from_str(&body)?;
-    Ok(txs
-        .into_iter()
+    Ok(address_spends(serde_json::from_str(&body)?, script_hex))
+}
+
+fn address_spends(txs: Vec<AddressTx>, script_hex: &str) -> Vec<AddressSpend> {
+    txs.into_iter()
         .filter(|tx| {
             tx.vin.iter().any(|input| {
                 input
@@ -548,9 +552,10 @@ async fn fetch_address_spends(
         })
         .map(|tx| AddressSpend {
             txid: tx.txid,
+            inputs: tx.vin.into_iter().map(|i| (i.txid, i.vout)).collect(),
             output_scripts: tx.vout.into_iter().map(|out| out.scriptpubkey).collect(),
         })
-        .collect())
+        .collect()
 }
 
 /// `GET /tx/:txid` and `GET /tx/:txid/outspend/:vout`, combined into one
@@ -752,6 +757,10 @@ struct AddressTx {
 #[derive(Debug, Deserialize)]
 struct AddressTxIn {
     #[serde(default)]
+    txid: String,
+    #[serde(default)]
+    vout: u32,
+    #[serde(default)]
     prevout: Option<AddressTxOut>,
 }
 
@@ -789,6 +798,27 @@ struct OutSpend {
 mod tests {
     use super::*;
     use std::str::FromStr;
+
+    #[macros::test_all]
+    fn an_address_spend_names_the_outputs_it_spends() {
+        let txs = serde_json::from_value(serde_json::json!([
+            {"txid": "funding", "vin": [{"txid": "wallet", "vout": 0,
+                "prevout": {"scriptpubkey": "0014aa"}}],
+             "vout": [{"scriptpubkey": "5120bb", "value": 1}]},
+            {"txid": "claim", "vin": [{"txid": "funding", "vout": 3,
+                "prevout": {"scriptpubkey": "5120BB"}}],
+             "vout": [{"scriptpubkey": "0014cc", "value": 1}]},
+        ]))
+        .unwrap();
+        assert_eq!(
+            address_spends(txs, "5120bb"),
+            vec![AddressSpend {
+                txid: "claim".into(),
+                inputs: vec![("funding".into(), 3)],
+                output_scripts: vec!["0014cc".into()],
+            }]
+        );
+    }
 
     /// The signet default must be our own Esplora for the maker's chain
     /// (Mutinynet) — never a testnet3 or vanilla-signet explorer, and never a

@@ -2117,7 +2117,7 @@ impl SwapScript {
             .ok_or_else(|| arg_err("feeOutputSat must be a positive bigint"))?;
         let p: TxParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
         let tx_params = SwapTransactionParams {
             keys: p.keypair()?,
