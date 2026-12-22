@@ -813,6 +813,8 @@ pub struct BtcSwapTx {
 
 /// Leaves out the outputs another transaction already spends, in the mempool
 /// too: with one of them in it, a refund of the others would be refused.
+/// Unconfirmed ones wait while any is confirmed: a refund that spends one is
+/// dropped with it.
 async fn unspent_outputs<BC: BitcoinClient + ?Sized>(
     bitcoin_client: &BC,
     utxos: Vec<(OutPoint, TxOut)>,
@@ -823,10 +825,16 @@ async fn unspent_outputs<BC: BitcoinClient + ?Sized>(
             .get_output_status(&outpoint, &output.script_pubkey)
             .await?;
         if status.is_none_or(|s| s.spend == crate::network::OutputSpend::Unspent) {
-            unspent.push((outpoint, output));
+            let confirmed = status.is_some_and(|s| s.block_height.is_some());
+            unspent.push((confirmed, (outpoint, output)));
         }
     }
-    Ok(unspent)
+    let any_confirmed = unspent.iter().any(|(confirmed, _)| *confirmed);
+    Ok(unspent
+        .into_iter()
+        .filter(|(confirmed, _)| *confirmed || !any_confirmed)
+        .map(|(_, utxo)| utxo)
+        .collect())
 }
 
 impl BtcSwapTx {
@@ -2505,7 +2513,7 @@ mod tests {
             confirmed: true,
             other_output_first: false,
         };
-        let deposits = (0..3)
+        let deposits = (0..4)
             .map(|vout| {
                 let output = TxOut {
                     value: Amount::from_sat(1_000),
@@ -2575,9 +2583,9 @@ mod tests {
         ) -> Result<Option<crate::network::OutputStatus>, Error> {
             use crate::network::OutputSpend;
             Ok(Some(crate::network::OutputStatus {
-                block_height: Some(1),
+                block_height: (outpoint.vout != 3).then_some(1),
                 spend: match outpoint.vout {
-                    0 => OutputSpend::Unspent,
+                    0 | 3 => OutputSpend::Unspent,
                     1 => OutputSpend::SpentUnconfirmed,
                     _ => OutputSpend::SpentConfirmed,
                 },

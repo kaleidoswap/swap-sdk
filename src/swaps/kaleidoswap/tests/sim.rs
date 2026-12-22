@@ -63,6 +63,8 @@ struct Plan {
     store_errors: u64,
     /// Per block: the app restarts on the same store.
     restarts: u64,
+    /// Per block: the mempool drops the SDK's unconfirmed transactions.
+    evictions: u64,
     /// Heights the chain client is down for.
     outage: std::ops::Range<u32>,
     /// Rate a transaction needs to be mined, by height; 1 sat/vB elsewhere.
@@ -90,6 +92,7 @@ impl Default for Plan {
             lost_answers: 0,
             store_errors: 0,
             restarts: 0,
+            evictions: 0,
             outage: 0..0,
             fees: vec![],
             claims_alone: false,
@@ -284,6 +287,11 @@ impl World {
     fn advance(&mut self) {
         self.height += 1;
         let (height, floor) = (self.height, self.fee_floor());
+        let evictions = self.plan.evictions;
+        if evictions > 0 && self.faulty && self.rng.percent(evictions) {
+            self.log("the mempool drops what is ours");
+            self.txs.retain(|t| t.mined.is_some() || !t.kind.ours());
+        }
         for tx in &mut self.txs {
             if tx.mined.is_none() && tx.rate >= floor && tx.locktime < height {
                 tx.mined = Some(height);
@@ -1237,6 +1245,22 @@ async fn sim_reverse_claim_saved_before_an_outage_past_the_timeout() {
         ..flaky(rng, Maker::Honest)
     })
     .await;
+}
+
+#[tokio::test]
+async fn sim_transactions_dropped_from_the_mempool() {
+    for reverse in [false, true] {
+        fuzz(reverse, App::Follows, |rng| {
+            let from = any_height(rng);
+            Plan {
+                evictions: 10 + rng.below(40),
+                fees: vec![(from..from + 20, 2.0 + rng.below(10) as f64)],
+                deposits: one_deposit(rng),
+                ..flaky(rng, Maker::Honest)
+            }
+        })
+        .await;
+    }
 }
 
 #[tokio::test]

@@ -39,7 +39,7 @@ All notable changes to this project will be documented in this file.
   another deposit or one that arrived late; after the maker's claim, once the
   timelock matures. A swap whose lockup the maker also claimed ends `Settled`.
 - Bitcoin: a refund of several deposits leaves out those another transaction
-  already spends.
+  already spends, and those still unconfirmed while another is confirmed.
 - High level: a reverse swap reads the claim fee before it hands out the
   invoice. `start` returns `FeeTooHigh` when the claim would be over the fee
   limit, and `ChainUnreachable` when the estimate cannot be read.
@@ -48,6 +48,12 @@ All notable changes to this project will be documented in this file.
   answer.
 - High level: a claim already under way is broadcast even when the store
   cannot save it first.
+- High level: a refund the mempool dropped is signed again.
+- High level: a spend of the lockup counts as this swap's own only when it
+  pays nobody else. A submarine swap whose lockup the maker took is `Settled`
+  also when the maker reports a refund.
+- High level: the higher fee limit of a claim under way applies once the
+  preimage may have left, not to a claim that was only saved.
 - `SwapFlows` requires `lockup_outputs`, and `AddressSpend` lists the outputs
   a transaction spends.
 - Liquid: a refund of a non-policy asset such as L-USDT returns the amount
