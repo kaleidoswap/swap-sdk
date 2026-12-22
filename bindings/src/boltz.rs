@@ -1458,10 +1458,26 @@ pub fn validate_reverse_timeout_headroom(
         .map_err(Error::from)
 }
 
+/// Refuse to fund a submarine swap whose refund timeout has passed at
+/// `current_height` or, on mainnet, lies more than fourteen days ahead: the
+/// lockup is ours again only at that timeout. `current_height` is the lockup
+/// chain's tip from a trusted chain client.
+#[uniffi::export]
+pub fn validate_submarine_refund_timeout(
+    response: CreateSubmarineResponse,
+    chain: Chain,
+    current_height: u32,
+) -> Result<(), Error> {
+    response
+        .validate_refund_timeout(chain, current_height)
+        .map_err(Error::from)
+}
+
 /// Refuse to fund a chain swap whose claim leg (`to_chain`, the server's
 /// lock) is within `min_claim_headroom_blocks` of its timeout at `to_height`,
-/// or whose lockup leg on `from_chain` does not outlast it. Both heights come
-/// from trusted chain clients.
+/// or whose lockup leg on `from_chain` does not outlast it or, on mainnet,
+/// times out more than fourteen days ahead. Both heights come from trusted
+/// chain clients.
 #[uniffi::export]
 pub fn validate_chain_timeout_headroom(
     response: CreateChainResponse,

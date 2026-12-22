@@ -40,11 +40,12 @@ export * from "./reconcile.js";
 export { resolveLightningAddress } from "../vendor/bindings_wasm.js";
 
 /** Create-time timeout checks against a trusted tip (`esploraTipHeight`), to
- * run before paying a reverse swap's invoice or funding a chain swap. The
- * maker's `height()` is not a trusted tip. */
+ * run before paying a reverse swap's invoice or funding a submarine or
+ * chain swap. The maker's `height()` is not a trusted tip. */
 export {
   validateReverseTimeoutHeadroom,
   validateChainTimeoutHeadroom,
+  validateSubmarineRefundTimeout,
 } from "../vendor/bindings_wasm.js";
 
 export type {

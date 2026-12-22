@@ -3185,6 +3185,9 @@ fn ensure_chain_swap_timing(
     // Our own refund path must not already be open; that is not a theft
     // risk for us, but a response shaped like that is not a live swap.
     ensure_timeout_headroom("Chain swap lockup leg", lockup_timeout, lockup_height, 0)?;
+    // Nor may it open too late: a lockup the maker never matches is ours
+    // again only at this timeout.
+    timeout::validate_user_lockup_timeout(lockup_chain, lockup_timeout, lockup_height)?;
     let remaining = |timeout: u32, height: u32, chain: Chain| {
         u64::from(timeout - height) * nominal_block_interval_secs(chain)
     };
@@ -3489,6 +3492,20 @@ impl CreateSubmarineResponse {
             ))
         })?;
         timeout::validate_refund_timeout(chain, timeout, tip)
+    }
+
+    /// [`Self::validate_timeout`] for any network: the fourteen-day bound on
+    /// mainnet, and only a timeout ahead of the tip on test networks, whose
+    /// block times differ. Run before funding the lockup, with `tip` from a
+    /// trusted chain client.
+    pub fn validate_refund_timeout(&self, chain: Chain, tip: u32) -> Result<(), Error> {
+        let timeout = u32::try_from(self.timeout_block_height).map_err(|_| {
+            Error::Protocol(format!(
+                "Timeout out of range: {}",
+                self.timeout_block_height
+            ))
+        })?;
+        timeout::validate_user_lockup_timeout(chain, timeout, tip)
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -5517,6 +5534,11 @@ mod tests {
         // L-BTC -> BTC: our Liquid lock 2880 blocks (~48h), claim leg 144 BTC blocks (~24h).
         assert!(ensure_chain_swap_timing(5000 + 2880, lbtc, 5000, 100 + 144, btc, 100, 6).is_ok());
         assert!(ensure_chain_swap_timing(5000 + 1440, lbtc, 5000, 100 + 144, btc, 100, 6).is_err());
+        // On mainnet our lockup may not wait more than fourteen days.
+        let main = Chain::Bitcoin(BitcoinChain::Bitcoin);
+        let lmain = Chain::Liquid(LiquidChain::Liquid);
+        assert!(ensure_chain_swap_timing(100 + 2016, main, 100, 5000 + 1440, lmain, 5000, 60).is_ok());
+        assert!(ensure_chain_swap_timing(100 + 2017, main, 100, 5000 + 1440, lmain, 5000, 60).is_err());
     }
 
     /// A currency the SDK has no named accessor for must still survive

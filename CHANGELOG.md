@@ -16,8 +16,16 @@ All notable changes to this project will be documented in this file.
   on the same maker with the same key. `None` when the maker publishes no such
   rate. Rust code that builds `SubmarineFees` as a literal must set the field.
 
+- `validate_submarine_refund_timeout` / `validateSubmarineRefundTimeout`
+  (Rust `CreateSubmarineResponse::validate_refund_timeout`): the refund-timeout
+  check `KaleidoSwap::start` already runs, for callers of the low-level API.
+  Run it with a trusted tip before funding a submarine lockup.
+
 ### Changed
 
+- `validate_chain_timeout_headroom` / `validateChainTimeoutHeadroom` also
+  refuse, on mainnet, a lockup whose refund timeout lies more than fourteen
+  days ahead.
 - Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and
   `serde_derive` 1.0.230, `pin-project-lite` 0.2.19 and `chacha20` 0.10.2,
   replacing yanked releases in `Cargo.lock`.

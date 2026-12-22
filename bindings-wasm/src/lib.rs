@@ -2739,10 +2739,30 @@ pub fn validate_reverse_timeout_headroom(
         .map_err(core_err)
 }
 
+/// Refuse to fund a submarine swap whose refund timeout has passed at
+/// `currentHeight` or, on mainnet, lies more than fourteen days ahead: the
+/// lockup is ours again only at that timeout. `chain` is `"bitcoin"` or
+/// `"liquid"`; `currentHeight` is that chain's tip from a trusted source.
+#[wasm_bindgen(js_name = validateSubmarineRefundTimeout)]
+pub fn validate_submarine_refund_timeout(
+    response: CreateSubmarineResponseJs,
+    network: StringArg,
+    chain: StringArg,
+    current_height: u32,
+) -> Result<(), JsValue> {
+    let response: CreateSubmarineResponse = from_js(response.into())?;
+    let network = str_arg(network, "network")?;
+    let chain = build_chain(&str_arg(chain, "chain")?, &network)?;
+    response
+        .validate_refund_timeout(chain, current_height)
+        .map_err(core_err)
+}
+
 /// Refuse to fund a chain swap whose claim leg (`toChain`, the server's lock)
 /// is within `minClaimHeadroomBlocks` of its timeout at `toHeight`, or whose
-/// lockup leg on `fromChain` does not outlast it. `fromChain`/`toChain` are
-/// `"bitcoin"` or `"liquid"`; both heights come from trusted chain sources.
+/// lockup leg on `fromChain` does not outlast it or, on mainnet, times out
+/// more than fourteen days ahead. `fromChain`/`toChain` are `"bitcoin"` or
+/// `"liquid"`; both heights come from trusted chain sources.
 #[wasm_bindgen(js_name = validateChainTimeoutHeadroom)]
 pub fn validate_chain_timeout_headroom(
     response: CreateChainResponseJs,
