@@ -11,7 +11,7 @@ on:
       maker_ref:
         description: kaleidoswap-maker-rs revision to build the maker and LDK image from
         required: true
-        default: 1b31d2aa24ba635d9d0b996e935bd7f4e0c6ecca
+        default: 4723f61365dc1a5c83fa289d8e27df476ca7a92d
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ permissions:
 env:
   NODE_VERSION: "22.23.1"
   RUST_VERSION: "1.100.0"
-  NATIVE_RUST_VERSION: "1.96.0"
+  NATIVE_RUST_VERSION: "1.98.0"
   WASM_PACK_VERSION: "0.14.0"
   RGB_LDK_IMAGE: rgb-sdk-regtest/ldk-server:ci
 

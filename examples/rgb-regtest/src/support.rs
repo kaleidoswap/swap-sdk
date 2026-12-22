@@ -299,6 +299,7 @@ pub async fn provision_lightning() -> Result<()> {
             channel_config: None,
             announce_channel: false,
             disable_counterparty_reserve: false,
+            fee_rate_sat_per_vb: None,
         })
         .await?;
     tokio::time::sleep(Duration::from_secs(3)).await;

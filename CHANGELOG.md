@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- The native RGB regtest bridge uses rgb-lib 0.3.0-beta.9, Rust 1.98 and updated Lightning client crates.
 - Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and
   `serde_derive` 1.0.230, `pin-project-lite` 0.2.19 and `chacha20` 0.10.2,
   replacing yanked releases in `Cargo.lock`.
