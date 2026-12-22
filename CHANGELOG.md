@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Submarine pair cards' fees carry `hop_partner_percentage` /
+  `hopPartnerPercentage`: what the maker charges in place of
+  `partner_percentage` when the swap pays the invoice of a reverse swap created
+  on the same maker with the same key. `None` when the maker publishes no such
+  rate. Rust code that builds `SubmarineFees` as a literal must set the field.
+
 ### Changed
 
 - Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and

@@ -243,6 +243,7 @@ separately:
 | Where | The partner fee line |
 |---|---|
 | Pair cards | `fees.partnerPercentage` (Rust `partner_percentage`), the partner's part of `percentage`; absent for anonymous callers |
+| Submarine pair cards | `fees.hopPartnerPercentage` (Rust `hop_partner_percentage`), what replaces `partnerPercentage` when the swap pays the invoice of a reverse swap created on the same maker with the same key; absent when the maker publishes no such rate |
 | `KaleidoSwap` quotes | `fees.partner`, next to `fees.maker` and `fees.miner`; `fromAmount − toAmount = maker + partner + miner` |
 | Pay-through creates | `fees.partner`, next to `fees.swap`; `0` without a partner fee |
 

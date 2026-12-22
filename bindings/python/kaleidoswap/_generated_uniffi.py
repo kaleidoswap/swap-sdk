@@ -10359,12 +10359,20 @@ class SubmarineFees:
     includes it; this is the line to show.
     """
 
+    hop_partner_percentage: "typing.Optional[float]"
+    """
+    What the maker charges in place of `partner_percentage` when this swap
+    pays the invoice of a reverse swap created on the same maker with the
+    same key. `None` when the maker publishes no such rate.
+    """
+
     def __init__(
         self,
         *,
         percentage: "float",
         miner_fees: "int",
         partner_percentage: "typing.Optional[float]" = _DEFAULT,
+        hop_partner_percentage: "typing.Optional[float]" = _DEFAULT,
     ):
         self.percentage = percentage
         self.miner_fees = miner_fees
@@ -10372,12 +10380,17 @@ class SubmarineFees:
             self.partner_percentage = None
         else:
             self.partner_percentage = partner_percentage
+        if hop_partner_percentage is _DEFAULT:
+            self.hop_partner_percentage = None
+        else:
+            self.hop_partner_percentage = hop_partner_percentage
 
     def __str__(self):
-        return (
-            "SubmarineFees(percentage={}, miner_fees={}, partner_percentage={})".format(
-                self.percentage, self.miner_fees, self.partner_percentage
-            )
+        return "SubmarineFees(percentage={}, miner_fees={}, partner_percentage={}, hop_partner_percentage={})".format(
+            self.percentage,
+            self.miner_fees,
+            self.partner_percentage,
+            self.hop_partner_percentage,
         )
 
     def __eq__(self, other):
@@ -10386,6 +10399,8 @@ class SubmarineFees:
         if self.miner_fees != other.miner_fees:
             return False
         if self.partner_percentage != other.partner_percentage:
+            return False
+        if self.hop_partner_percentage != other.hop_partner_percentage:
             return False
         return True
 
@@ -10397,6 +10412,7 @@ class _UniffiConverterTypeSubmarineFees(_UniffiConverterRustBuffer):
             percentage=_UniffiConverterDouble.read(buf),
             miner_fees=_UniffiConverterUInt64.read(buf),
             partner_percentage=_UniffiConverterOptionalDouble.read(buf),
+            hop_partner_percentage=_UniffiConverterOptionalDouble.read(buf),
         )
 
     @staticmethod
@@ -10404,12 +10420,14 @@ class _UniffiConverterTypeSubmarineFees(_UniffiConverterRustBuffer):
         _UniffiConverterDouble.check_lower(value.percentage)
         _UniffiConverterUInt64.check_lower(value.miner_fees)
         _UniffiConverterOptionalDouble.check_lower(value.partner_percentage)
+        _UniffiConverterOptionalDouble.check_lower(value.hop_partner_percentage)
 
     @staticmethod
     def write(value, buf):
         _UniffiConverterDouble.write(value.percentage, buf)
         _UniffiConverterUInt64.write(value.miner_fees, buf)
         _UniffiConverterOptionalDouble.write(value.partner_percentage, buf)
+        _UniffiConverterOptionalDouble.write(value.hop_partner_percentage, buf)
 
 
 class SubmarinePair:
