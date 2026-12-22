@@ -162,7 +162,7 @@ fn invoice(payment_hash: sha256::Hash, sat: u64) -> String {
 
 enum Output {
     Bitcoin(bitcoin::TxOut),
-    Liquid(elements::TxOut),
+    Liquid(Box<elements::TxOut>),
 }
 
 struct Maker {
@@ -302,7 +302,7 @@ impl Maker {
                     .unwrap();
                 deposits.insert(
                     format!("{txid}:{vout}"),
-                    Output::Liquid(tx.output[vout].clone()),
+                    Output::Liquid(Box::new(tx.output[vout].clone())),
                 );
             }
         }
@@ -343,7 +343,7 @@ impl Maker {
                     .map(|i| {
                         let out = &i.previous_output;
                         match &deposits[&format!("{}:{}", out.txid, out.vout)] {
-                            Output::Liquid(out) => out,
+                            Output::Liquid(out) => out.as_ref(),
                             Output::Bitcoin(_) => unreachable!(),
                         }
                     })
