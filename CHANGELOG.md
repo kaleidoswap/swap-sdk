@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `regtest/nodes.sh` starts a Bitcoin and a Liquid regtest node, each with
+  its Esplora, for the `regtest_nodes` tests: claim replacement and refunds
+  of the high-level layer, without a maker or a Lightning node. They are
+  ignored by default.
+
 ### Changed
 
 - Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and

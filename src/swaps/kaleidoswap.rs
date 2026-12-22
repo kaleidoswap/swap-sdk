@@ -4463,6 +4463,8 @@ mod tests {
     use std::sync::Mutex;
 
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    mod regtest_nodes;
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     mod sim;
 
     // Hold invoices the signet maker issued (50 000 sat) and a regtest one
