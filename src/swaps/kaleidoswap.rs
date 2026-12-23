@@ -2571,14 +2571,26 @@ impl Swap {
     }
 
     async fn tick_locked(&self) -> Result<SwapRecord, SwapError> {
+        let before = self.record().phase;
+        let result = self.tick_on_status().await;
+        // Past its timeout a reverse swap whose preimage never left is over,
+        // whatever the maker says: the Lightning payment goes back. Asked
+        // last, and only when nothing moved, so that a slow chain server does
+        // not hold back what the maker reports.
+        let after = self.record();
+        if after.phase == before
+            && !before.is_terminal()
+            && self.unclaimed_past_timeout(&after).await.unwrap_or(false)
+        {
+            return self.persist(|r| r.phase = SwapPhase::Failed).await;
+        }
+        result
+    }
+
+    async fn tick_on_status(&self) -> Result<SwapRecord, SwapError> {
         let mut before = self.record();
         if before.phase.is_terminal() {
             return Ok(before);
-        }
-        // Past its timeout a reverse swap whose preimage never left is over,
-        // whatever the maker says: the Lightning payment goes back.
-        if self.unclaimed_past_timeout(&before).await.unwrap_or(false) {
-            return self.persist(|r| r.phase = SwapPhase::Failed).await;
         }
         let reverse = before.protocol == Protocol::BoltzReverse;
         let status = match self.env.maker.swap_status(&before.id).await {
@@ -2926,6 +2938,11 @@ impl Swap {
     }
 
     async fn claim_now(&self) -> Result<SwapRecord, SwapError> {
+        // A first claim past the timeout would only reveal the preimage.
+        let past = self.unclaimed_past_timeout(&self.record()).await;
+        if past.unwrap_or(false) {
+            return self.persist(|r| r.phase = SwapPhase::Failed).await;
+        }
         let rate = self.spend_fee_rate(Spend::Claim, &self.record()).await?;
         self.claim_at(rate).await
     }
@@ -3169,10 +3186,14 @@ impl Swap {
                         .await;
                 }
                 // Nothing of ours was ever locked or claimed: the maker's
-                // report stands.
-                let phase = status
-                    .map(|s| map_status(record.protocol, s, &record.state).phase)
-                    .unwrap_or(record.phase);
+                // report stands until the timeout.
+                let phase = if self.unclaimed_past_timeout(&record).await.unwrap_or(false) {
+                    SwapPhase::Failed
+                } else {
+                    status
+                        .map(|s| map_status(record.protocol, s, &record.state).phase)
+                        .unwrap_or(record.phase)
+                };
                 self.persist(|r| {
                     with_status(r);
                     r.phase = phase;
@@ -7252,8 +7273,26 @@ mod tests {
             late.maker.script(&["invoice.settled"]);
             let swap = late.kaleido.swap("rev-1").await.unwrap();
             let _ = swap.tick().await;
+            let _ = swap.tick().await;
             assert_eq!(swap.phase() == SwapPhase::Failed, ended, "{pays_swap:?}");
+            assert!(late.flows.claim.lock().unwrap().is_empty());
         }
+    }
+
+    #[macros::async_test_all]
+    async fn the_timeout_is_checked_only_when_the_status_moved_nothing() {
+        let store = Arc::new(MemoryStore::new());
+        let first = harness_with(store.clone(), FakeFlows::default());
+        started_reverse(&first).await;
+        let flows = FakeFlows {
+            tip: 200,
+            ..Default::default()
+        };
+        let late = harness_with(store, flows);
+        late.maker.script(&["transaction.mempool"]);
+        let swap = late.kaleido.swap("rev-1").await.unwrap();
+        assert_eq!(swap.tick().await.unwrap().phase, SwapPhase::Funded);
+        assert_eq!(swap.tick().await.unwrap().phase, SwapPhase::Failed);
     }
 
     #[macros::async_test_all]

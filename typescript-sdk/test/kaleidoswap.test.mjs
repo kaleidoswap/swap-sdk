@@ -644,7 +644,9 @@ test("phases(): abandoning the iterator leaves no unhandled rejection", async (t
   globalThis.fetch = async (input) => {
     const url = String(input?.url ?? input);
     if (url.endsWith("/v2/swap/seed-1")) return Response.json({ status });
-    return new Response("not found", { status: 404 });
+    // The chain server: the wasm HTTP stack needs the URL a real answer has.
+    const missing = new Response("not found", { status: 404 });
+    return Object.defineProperty(missing, "url", { value: url });
   };
   const unhandled = [];
   const onUnhandled = (reason) => unhandled.push(reason);

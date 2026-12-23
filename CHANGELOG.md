@@ -57,7 +57,8 @@ All notable changes to this project will be documented in this file.
   limit, and `ChainUnreachable` when the estimate cannot be read.
 - High level: a reverse swap whose claim was never started is `Failed` once
   its lockup times out, whatever the maker reports and also when it does not
-  answer.
+  answer. The timeout is read after the maker's status: before a
+  first claim, and when the status changed nothing.
 - High level: a claim already under way is broadcast even when the store
   cannot save it first.
 - High level: a refund the mempool dropped is signed again.
