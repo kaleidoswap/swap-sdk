@@ -9,7 +9,54 @@ TypeScript and WebAssembly bindings for KaleidoSwap: Boltz-protocol atomic swaps
 npm install kaleidoswap
 ```
 
-## Usage
+## Quickstart: `createKaleidoSwap`
+
+Most integrations want the high-level `createKaleidoSwap`: you name what you
+pay and what you receive, and the SDK prices the route, creates the swap, and
+follows it to the end, claiming or refunding on its own. The store and the
+signer are yours; the SDK holds no key material and never funds anything on
+your behalf.
+
+```ts
+import {
+  createKaleidoSwap,
+  FileStore,
+  isQuote,
+  mnemonicSigner,
+} from "kaleidoswap";
+
+const kaleido = await createKaleidoSwap({
+  network: "signet",
+  store: new FileStore(storeDir),
+  signer: mnemonicSigner(swapMnemonic, "signet"),
+});
+
+// At startup: finish or refund whatever a previous run left in the store,
+// and follow what is still in flight.
+const report = await kaleido.resume();
+await Promise.allSettled(report.resumed.map((swap) => swap.settled()));
+
+// Quote, start, follow.
+const answer = await kaleido.quote({
+  pay: "lightning:BTC",
+  receive: "liquid:BTC",
+  amount: { pay: 50_000 },
+});
+if (!isQuote(answer)) throw new Error(`${answer.reason}: ${answer.message}`);
+
+const swap = await kaleido.start(answer, { destination: liquidAddress });
+console.log(`pay ${swap.action.invoice}`);
+await swap.settled(); // rejects with a SwapError on refunded or failed
+```
+
+The full surface is [below](#high-level-api-createkaleidoswap); runnable
+versions are in [`examples/simple/`](examples/README.md). `createKaleidoSwap`
+serves Lightning ↔ on-chain BTC and Lightning ↔ L-BTC; the other routes, and
+what each binding reaches, are in the
+[route table](https://github.com/kaleidoswap/swap-sdk/blob/trunk/README.md#routes). The sections after the high-level API
+document the engine.
+
+## Engine usage
 
 `await init()` takes no argument and behaves the same in both runtimes: browsers
 resolve the packaged WebAssembly binary relative to the module, and Node reads it

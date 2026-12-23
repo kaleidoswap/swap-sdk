@@ -10,7 +10,64 @@ python -m pip install kaleidoswap
 
 Python 3.10+ is supported. Prebuilt wheels cover Linux x86_64/aarch64, macOS
 x86_64/arm64, and Windows x86_64; other platforms build the published source
-distribution and need a Rust 1.88+ toolchain.
+distribution and need the Rust toolchain pinned in [`rust-toolchain.toml`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/rust-toolchain.toml).
+
+## Quickstart: `KaleidoSwap`
+
+Most integrations want the high-level `KaleidoSwap`: you name what you pay and
+what you receive, and the SDK prices the route, creates the swap, and follows
+it to the end, claiming or refunding on its own. The store and the signer are
+yours; the SDK holds no key material and never funds anything on your behalf.
+
+```python
+import asyncio
+
+import kaleidoswap as sdk
+
+network = sdk.Network.SIGNET
+
+
+class PrintPhases(sdk.PhaseListener):
+    def on_phase(self, phase):
+        print(phase.name.lower())
+
+
+async def main():
+    kaleido = sdk.KaleidoSwap(sdk.KaleidoSwapOptions(
+        network=network,
+        store=sdk.FileStore(store_dir),
+        signer=sdk.MnemonicSigner(swap_mnemonic, None, network),
+    ))
+
+    # At startup: finish or refund whatever a previous run left in the store,
+    # and follow what is still in flight.
+    report = await kaleido.resume()
+    for swap in report.resumed:
+        await swap.watch(PrintPhases())
+
+    # Quote, start, follow.
+    answer = await kaleido.quote(sdk.QuoteRequest(
+        pay=sdk.Asset.BTC_LIGHTNING(),
+        receive=sdk.Asset.BTC_LIQUID(),
+        amount=sdk.Amount.PAY(50_000),
+    ))
+    if answer.refusal:
+        raise SystemExit(f"{answer.refusal.reason}: {answer.refusal.message}")
+
+    swap = await kaleido.start(
+        answer.quote, sdk.StartOptions(destination=liquid_address, refund_address=None)
+    )
+    print(f"pay {swap.action().invoice}")
+    await swap.watch(PrintPhases())  # raises sdk.Error.Swap on refunded or failed
+
+
+asyncio.run(main())
+```
+
+The full surface is [below](#high-level-api-kaleidoswap); runnable versions are
+in [`examples/simple/`](#examples). `KaleidoSwap` serves Lightning ↔ on-chain
+BTC and Lightning ↔ L-BTC; the other routes, and what each binding reaches, are
+in the [route table](https://github.com/kaleidoswap/swap-sdk/blob/trunk/README.md#routes). The engine examples come last.
 
 ## High-level API: `KaleidoSwap`
 
@@ -179,7 +236,9 @@ timeout; `swap.refund()` is there for a caller who wants to decide.
 
 Runnable versions are in [`examples/simple/`](#examples).
 
-## Quick Start
+## Engine quick start
+
+The engine drives a swap step by step, for routes `KaleidoSwap` does not serve.
 
 > **⚠️ WARNING: The engine-level examples are only to be used in REGTEST.**
 
@@ -281,6 +340,7 @@ the signet maker. Start here.
 
 - [`simple/submarine.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/submarine.py) - on-chain Bitcoin to a Lightning invoice
 - [`simple/reverse.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/reverse.py) - a Lightning payment to L-BTC on Liquid
+- [`simple/resume.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/resume.py) - finish or refund what a previous run left behind
 
 **`examples/advanced/`** drives the swap engine step by step: create requests,
 scripts, claim and refund transactions, the status WebSocket. Use it when you
