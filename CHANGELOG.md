@@ -23,6 +23,14 @@ All notable changes to this project will be documented in this file.
   archives with `yauzl` 3.4.0 instead of `extract-zip` 2.0.1. It writes only
   regular files and directories, and fails the install on a symlink entry or
   one whose path leaves the package directory.
+- Liquid: a refund of a non-policy asset such as L-USDT returns the amount
+  its lockup actually holds, as BTC and L-BTC refunds already do. Refund
+  selection, `PreparedLiquidSpend::new` and `prepare_liquid_refund` no
+  longer require the quoted amount; a lockup of zero is still refused, and
+  the funded PSET must pay exactly what the lockup holds. Claims still
+  require the exact amount (#205). Among several outputs at the lockup
+  address, a Liquid refund takes the one of the quoted amount, and without
+  one the largest, instead of the first.
 
 ### Changed — documentation
 

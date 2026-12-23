@@ -844,13 +844,16 @@ impl LiquidSwapScript {
     ) -> Result<Option<(OutPoint, TxOut)>, Error> {
         let address = self.to_address(network)?;
         let context = self.resolved_asset_context(network);
-        // Exact amounts are part of the security contract for claims and all
-        // caller-funded non-policy-asset spends. Legacy L-BTC refunds retain
-        // their historical behavior: refund whatever positive amount actually
-        // reached the correctly identified HTLC, including underpayments.
-        let require_exact_amount =
-            tx_kind == SwapTxKind::Claim || self.requires_caller_funded_pset();
+        // Exact amounts are part of the security contract for claims, which
+        // reveal the preimage. A refund reveals nothing and pays the sender's
+        // own address, so it takes back whatever positive amount actually
+        // reached the correctly identified HTLC, of any asset.
+        let require_exact_amount = tx_kind == SwapTxKind::Claim;
         let mut first_validation_error = None;
+        // A refund prefers the output of the quoted amount and otherwise takes
+        // the largest, so a small output someone else sent to the address
+        // does not stand in for the deposit.
+        let mut largest: Option<(u64, OutPoint, TxOut)> = None;
 
         for (outpoint, output) in candidates {
             if output.script_pubkey != address.script_pubkey()
@@ -860,11 +863,16 @@ impl LiquidSwapScript {
             }
 
             match decode_swap_output(&output, self.blinding_secret(), context.swap_asset) {
-                Ok(secrets)
-                    if secrets.value == self.expected_amount
-                        || (!require_exact_amount && secrets.value > 0) =>
-                {
+                Ok(secrets) if secrets.value == self.expected_amount => {
                     return Ok(Some((outpoint, output)));
+                }
+                Ok(secrets) if !require_exact_amount && secrets.value > 0 => {
+                    if largest
+                        .as_ref()
+                        .is_none_or(|(value, ..)| secrets.value > *value)
+                    {
+                        largest = Some((secrets.value, outpoint, output));
+                    }
                 }
                 Ok(secrets) => {
                     first_validation_error.get_or_insert_with(|| {
@@ -880,7 +888,9 @@ impl LiquidSwapScript {
             }
         }
 
-        if let Some(error) = first_validation_error {
+        if let Some((_, outpoint, output)) = largest {
+            Ok(Some((outpoint, output)))
+        } else if let Some(error) = first_validation_error {
             Err(error)
         } else {
             Ok(None)
@@ -1139,7 +1149,11 @@ impl PreparedLiquidSpend {
                 "Liquid swap witness_utxo does not pay the expected swap script".to_string(),
             ));
         }
-        if secrets.value != swap_script.expected_amount {
+        let amount_ok = match kind {
+            SwapTxKind::Claim => secrets.value == swap_script.expected_amount,
+            SwapTxKind::Refund => secrets.value > 0,
+        };
+        if !amount_ok {
             return Err(Error::Protocol(format!(
                 "Liquid swap amount mismatch: expected {}, got {}",
                 swap_script.expected_amount, secrets.value
@@ -4125,39 +4139,15 @@ mod tests {
     }
 
     #[macros::test_all]
-    fn legacy_lbtc_refunds_accept_actual_amount_but_lusdt_remains_exact() {
+    fn refunds_accept_the_actual_amount_and_claims_remain_exact() {
         let network = LiquidChain::LiquidRegtest;
         let policy_asset = network.bitcoin();
-        let legacy = test_script(None, Some(LiquidAssetContext::legacy_lbtc(network)), 42);
-        let outpoint = OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0);
-        let underpaid = explicit_output(
-            legacy.to_address(network).unwrap().script_pubkey(),
-            policy_asset,
-            21,
-        );
-
-        assert!(legacy
-            .select_utxo(
-                vec![(outpoint, underpaid.clone())],
-                network,
-                None,
-                SwapTxKind::Refund,
-            )
-            .unwrap()
-            .is_some());
-        assert!(legacy
-            .select_utxo(
-                vec![(outpoint, underpaid)],
-                network,
-                None,
-                SwapTxKind::Claim,
-            )
-            .is_err());
-
         let swap_asset = elements::AssetId::from_str(
             "1111111111111111111111111111111111111111111111111111111111111111",
         )
         .unwrap();
+        let outpoint = OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0);
+        let legacy = test_script(None, Some(LiquidAssetContext::legacy_lbtc(network)), 42);
         let lusdt = test_script(
             None,
             Some(LiquidAssetContext {
@@ -4166,19 +4156,64 @@ mod tests {
             }),
             42,
         );
-        let wrong_amount = explicit_output(
-            lusdt.to_address(network).unwrap().script_pubkey(),
-            swap_asset,
-            21,
-        );
-        assert!(lusdt
-            .select_utxo(
-                vec![(outpoint, wrong_amount)],
-                network,
-                None,
-                SwapTxKind::Refund,
-            )
-            .is_err());
+
+        for (script, asset) in [(&legacy, policy_asset), (&lusdt, swap_asset)] {
+            let lockup = |value| {
+                explicit_output(
+                    script.to_address(network).unwrap().script_pubkey(),
+                    asset,
+                    value,
+                )
+            };
+            for value in [21, 63] {
+                assert!(script
+                    .select_utxo(
+                        vec![(outpoint, lockup(value))],
+                        network,
+                        None,
+                        SwapTxKind::Refund,
+                    )
+                    .unwrap()
+                    .is_some());
+                assert!(script
+                    .select_utxo(
+                        vec![(outpoint, lockup(value))],
+                        network,
+                        None,
+                        SwapTxKind::Claim,
+                    )
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Liquid swap amount mismatch"));
+            }
+            assert!(script
+                .select_utxo(
+                    vec![(outpoint, lockup(0))],
+                    network,
+                    None,
+                    SwapTxKind::Refund,
+                )
+                .is_err());
+
+            // Among several outputs a refund takes the quoted amount, and
+            // without one the largest, wherever it sits in the list.
+            let at = |vout| OutPoint::new(elements::Txid::from_byte_array([0; 32]), vout);
+            let pick = |values: &[u64]| {
+                let candidates = values
+                    .iter()
+                    .enumerate()
+                    .map(|(vout, value)| (at(vout as u32), lockup(*value)))
+                    .collect::<Vec<_>>();
+                script
+                    .select_utxo(candidates, network, None, SwapTxKind::Refund)
+                    .unwrap()
+                    .unwrap()
+                    .0
+            };
+            assert_eq!(pick(&[1, 42, 63]), at(1));
+            assert_eq!(pick(&[1, 21, 5]), at(1));
+            assert_eq!(pick(&[0, 7]), at(1));
+        }
     }
 
     fn prepared_lusdt_claim() -> (
@@ -4295,6 +4330,21 @@ mod tests {
         elements::AssetId,
         Keypair,
     ) {
+        prepared_lusdt_refund_of(42).unwrap()
+    }
+
+    /// A refund of a lockup that holds `locked` of a swap expecting 42.
+    fn prepared_lusdt_refund_of(
+        locked: u64,
+    ) -> Result<
+        (
+            PreparedLiquidSpend,
+            elements::AssetId,
+            elements::AssetId,
+            Keypair,
+        ),
+        Error,
+    > {
         let network = LiquidChain::LiquidRegtest;
         let policy_asset = network.bitcoin();
         let swap_asset = elements::AssetId::from_str(
@@ -4325,12 +4375,53 @@ mod tests {
             script,
             &output_address.to_string(),
             OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0),
-            explicit_output(Script::new(), swap_asset, 42),
+            explicit_output(Script::new(), swap_asset, locked),
             BlockHash::from_byte_array([0; 32]),
             1_000,
-        )
-        .unwrap();
-        (prepared, swap_asset, policy_asset, keys)
+        )?;
+        Ok((prepared, swap_asset, policy_asset, keys))
+    }
+
+    #[macros::test_all]
+    fn caller_funded_refund_returns_the_amount_the_lockup_holds() {
+        for locked in [21, 63] {
+            let (prepared, swap_asset, policy_asset, keys) =
+                prepared_lusdt_refund_of(locked).unwrap();
+            assert_eq!(prepared.template().amount, locked);
+            let secrets = |value| LiquidOutputSecrets {
+                value,
+                ..explicit_payment_secrets(swap_asset)
+            };
+
+            let pset = fund_explicit_pset(&prepared, policy_asset, 100);
+            let tx = prepared
+                .finalize_refund(
+                    FundedLiquidPset {
+                        pset: pset.to_string(),
+                        payment_output_secrets: secrets(locked),
+                    },
+                    &keys,
+                )
+                .unwrap();
+            assert_eq!(tx.output[0].value, Value::Explicit(locked));
+
+            // A funded PSET that pays the quoted amount instead is refused.
+            let mut quoted = fund_explicit_pset(&prepared, policy_asset, 100);
+            quoted.outputs_mut()[0].amount = Some(42);
+            assert!(prepared
+                .finalize_refund(
+                    FundedLiquidPset {
+                        pset: quoted.to_string(),
+                        payment_output_secrets: secrets(42),
+                    },
+                    &keys,
+                )
+                .is_err());
+        }
+        assert!(prepared_lusdt_refund_of(0)
+            .unwrap_err()
+            .to_string()
+            .contains("Liquid swap amount mismatch"));
     }
 
     #[macros::test_all]
