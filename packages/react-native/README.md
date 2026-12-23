@@ -55,10 +55,10 @@ The Arkade Intents corridor is a separate entry point:
 import { ArkadeIntentsVenue } from "kaleidoswap-react-native/arkade";
 ```
 
-It re-exports `@kaleidorg/swap-sdk/arkade`, which is pure TypeScript over
+It re-exports `kaleidoswap/arkade`, which is pure TypeScript over
 `@arkade-os/sdk` and runs in React Native unchanged. Install
-`@kaleidorg/swap-sdk`, `@arkade-os/sdk` and `@arkade-os/swap` alongside this
-package if you use it — all three are optional peers.
+`kaleidoswap`, `@arkade-os/sdk` and `@arkade-os/swap` alongside this package if
+you use it — all three are optional peers.
 
 Metro must resolve package `exports` for the subpath to work. That is the
 default from React Native 0.79; before that, set
