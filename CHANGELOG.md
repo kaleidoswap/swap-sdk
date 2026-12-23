@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- The release workflow publishes both npm packages as an npm trusted publisher:
+  the `publish-npm` job authenticates with its OIDC token and no npm token is
+  stored. The read-only `npm whoami` check before publishing is gone, since it
+  cannot prove that grant; a missing trusted-publisher entry fails when
+  the affected package is published. The workflow checker now accepts
+  `PYPI_TOKEN` as the only secret. Each package needs a trusted-publisher entry
+  on npmjs.com before the next release; `docs/releasing.md` lists the fields.
 - Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and
   `serde_derive` 1.0.230, `pin-project-lite` 0.2.19 and `chacha20` 0.10.2,
   replacing yanked releases in `Cargo.lock`.
