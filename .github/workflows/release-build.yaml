@@ -154,10 +154,15 @@ jobs:
             runner: macos-15-intel
             builder: host
             target: x86_64-apple-darwin
+          # Cross-compiled on the Intel image: jobs for the arm64 macOS
+          # runners are regularly cancelled for lack of capacity before they
+          # start. The wheel cannot be imported on this host, so its install
+          # check is the separate native job below.
           - name: macos-aarch64
-            runner: macos-15
+            runner: macos-15-intel
             builder: host
             target: aarch64-apple-darwin
+            cross: true
           - name: windows-x86_64
             runner: windows-2025
             builder: host
@@ -195,6 +200,7 @@ jobs:
           python bindings/python/scripts/inspect_artifacts.py
           --wheel-only bindings/python/dist
       - name: Install exact wheel in a clean environment
+        if: ${{ !matrix.cross }}
         run: >-
           python bindings/python/scripts/smoke_artifact.py
           wheel --dist bindings/python/dist
@@ -205,6 +211,36 @@ jobs:
           name: release-build-python-wheel-${{ matrix.name }}
           path: bindings/python/dist/*.whl
           retention-days: 7
+
+  # The cross-compiled arm64 wheel cannot be imported where it is built, so
+  # the exact uploaded file is installed on a native runner here.
+  # release-ready waits for it.
+  python-wheel-macos-aarch64-smoke:
+    name: Release Python wheel install (macos-aarch64)
+    needs: python-wheel
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: false
+          version: ${{ env.UV_VERSION }}
+      - name: Download the exact cross-compiled wheel
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-build-python-wheel-macos-aarch64
+          path: bindings/python/dist
+      - name: Install exact wheel in a clean environment
+        run: >-
+          python bindings/python/scripts/smoke_artifact.py
+          wheel --dist bindings/python/dist
 
   python-sdist:
     name: Release Python sdist
@@ -241,21 +277,41 @@ jobs:
           path: bindings/python/dist/*.tar.gz
           retention-days: 7
 
+  # The Android half of the React Native package. It needs no Apple
+  # toolchain; react-native-package picks its output up from this run.
+  react-native-android:
+    name: Release React Native Android bindings
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the Android archive and generate the turbo module
+        uses: ./.github/actions/react-native-build
+        with:
+          platform: android
+          node-version: ${{ env.NODE_VERSION }}
+          rust-toolchain: ${{ env.RUST_VERSION }}
+
   react-native-package:
     name: Release React Native package
-    needs: preflight
-    # macOS: the iOS half needs Xcode, and both halves build on one runner so
-    # the generated glue is consistent between them. The steps are the shared
-    # composite action, so this job builds exactly what the pull-request check
-    # built.
+    needs:
+      - preflight
+      - react-native-android
+    # macOS: the iOS half needs Xcode. It refuses any generated file that
+    # differs from the Android half's copy, so the glue is consistent between
+    # the two. The steps are the shared composite action, so these jobs build
+    # exactly what the pull-request check built.
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build the native archives and generate the turbo module
+      - name: Build the iOS archive, check it against Android and assemble the module
         uses: ./.github/actions/react-native-build
         with:
+          platform: ios
           node-version: ${{ env.NODE_VERSION }}
           rust-toolchain: ${{ env.RUST_VERSION }}
       # `prepack` refuses to pack a module that is missing generated files or
@@ -356,6 +412,7 @@ jobs:
     needs:
       - preflight
       - python-wheel
+      - python-wheel-macos-aarch64-smoke
       - python-sdist
       - typescript-package
       - react-native-package

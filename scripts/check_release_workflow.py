@@ -549,10 +549,27 @@ def validate(
     react_native_job = job_section(
         build_contents, "react-native-package", "typescript-package"
     )
-    if "uses: ./.github/actions/react-native-build" not in react_native_job:
+    react_native_android_job = job_section(
+        build_contents, "react-native-android", "react-native-package"
+    )
+    for label, job, platform in (
+        ("Android", react_native_android_job, "android"),
+        ("iOS", react_native_job, "ios"),
+    ):
+        if (
+            "uses: ./.github/actions/react-native-build" not in job
+            or f"platform: {platform}\n" not in job
+        ):
+            raise ValueError(
+                f"React Native release {label} build must use the shared composite "
+                "action, so it cannot drift from the pull-request build"
+            )
+    # The iOS half compares its generated sources with the Android half's and
+    # assembles the package from both, so it cannot start first.
+    if "react-native-android" not in job_dependencies(react_native_job):
         raise ValueError(
-            "React Native release build must use the shared composite action, so "
-            "it cannot drift from the pull-request build"
+            "React Native package job must depend on react-native-android, whose "
+            "generated sources it is checked against"
         )
     if (
         "node scripts/smoke-react-native-package.mjs release-dist/*.tgz"
@@ -581,6 +598,26 @@ def validate(
         or "- react-native-package" not in release_ready_job
     ):
         raise ValueError("release-ready must depend on both npm smoke-tested packages")
+    # Every wheel leg installs the wheel it built, except a cross-compiled one,
+    # which cannot be imported on its build host. A native job installs that
+    # one instead, and the bundle must not be sealed before it has.
+    wheel_job = job_section(
+        build_contents, "python-wheel", "python-wheel-macos-aarch64-smoke"
+    )
+    wheel_smoke_job = job_section(
+        build_contents, "python-wheel-macos-aarch64-smoke", "python-sdist"
+    )
+    if "smoke_artifact.py" not in wheel_job:
+        raise ValueError("release wheels must be installed in a clean environment")
+    if "cross: true" in wheel_job and (
+        "smoke_artifact.py" not in wheel_smoke_job
+        or "name: release-build-python-wheel-macos-aarch64" not in wheel_smoke_job
+        or "- python-wheel-macos-aarch64-smoke" not in release_ready_job
+    ):
+        raise ValueError(
+            "the cross-compiled macOS arm64 wheel must be installed on a native "
+            "runner before release-ready"
+        )
     if (
         "inputs.rehearsal && inputs.failure_case == 'missing-wheel'"
         not in release_ready_job

@@ -34,6 +34,14 @@ All notable changes to this project will be documented in this file.
   the state of the `release` environment's administrator bypass; it says to
   read both before releasing.
 
+### Changed — packaging
+
+- The macOS arm64 Python wheel is cross-compiled on an Intel macOS runner
+  and installed on a native arm64 runner before a release is sealed. The
+  React Native Android libraries are built on Linux; the iOS build refuses
+  any generated source that differs from the Android build's copy. The
+  published file names and platform tags are unchanged.
+
 ## [0.19.0] - 2026-12-18
 
 ### Changed
