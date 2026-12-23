@@ -80,8 +80,11 @@ All notable changes to this project will be documented in this file.
 - Maker constructors now return errors for invalid endpoints. They require
   HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
   Reconnects use capped, jittered backoff.
-- Swap creation uses the pair terms retained by that client. Lightning send
-  quotes are checked against the requested invoice and amount.
+- Swap creation uses the pair terms retained by that client. A `pairHash`
+  fixes the rate, percentages and assets; limits and miner fees follow the
+  client's latest read of the pair. The client keeps the 1,024 most recently
+  served cards of each kind. Lightning send quotes are checked against the
+  requested invoice and amount.
 - Finalizing a prepared Liquid claim is asynchronous and rechecks the chain
   before consuming the prepared claim.
 - Custom swap stores must implement atomic create-if-absent. Restoration

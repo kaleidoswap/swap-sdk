@@ -388,6 +388,8 @@ pub struct SubmarinePair {
     pub fee_asset_id: Option<String>,
 }
 
+/// How many cards of each kind a client keeps. Past it, the ones the maker
+/// stopped serving longest ago go first.
 const MAX_RETAINED_PAIR_CARDS: usize = 1_024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -398,65 +400,91 @@ struct PairCardKey {
 }
 
 #[derive(Debug)]
-enum RetainedPairCard<P> {
-    Card(P),
-    Conflicting,
+struct RetainedPairCard<P> {
+    /// `None` once the maker served other terms under the same hash.
+    card: Option<P>,
+    /// The read that last served it.
+    last_read: u64,
 }
+
+/// A pair card as a client retains it. A maker moves the limits with its
+/// inventory and the miner fees with the chain without a new `hash`; every
+/// other field is fixed by the hash.
+trait PairCard: Clone + PartialEq {
+    fn hash(&self) -> &str;
+    fn copy_live_values(&mut self, from: &Self);
+
+    fn same_terms(&self, other: &Self) -> bool {
+        let mut card = self.clone();
+        card.copy_live_values(other);
+        card == *other
+    }
+}
+
+macro_rules! impl_pair_card {
+    ($($pair:ty),+) => {$(
+        impl PairCard for $pair {
+            fn hash(&self) -> &str {
+                &self.hash
+            }
+            fn copy_live_values(&mut self, from: &Self) {
+                self.limits = from.limits.clone();
+                self.fees.miner_fees = from.fees.miner_fees.clone();
+            }
+        }
+    )+};
+}
+
+impl_pair_card!(SubmarinePair, ReversePair, ChainPair);
 
 #[derive(Debug, Default)]
 struct RetainedPairCards {
     submarine: HashMap<PairCardKey, RetainedPairCard<SubmarinePair>>,
     reverse: HashMap<PairCardKey, RetainedPairCard<ReversePair>>,
     chain: HashMap<PairCardKey, RetainedPairCard<ChainPair>>,
+    reads: u64,
 }
 
 impl RetainedPairCards {
-    fn remember<P: Clone + PartialEq>(
+    fn remember<P: PairCard>(
         retained: &mut HashMap<PairCardKey, RetainedPairCard<P>>,
         pairs: &HashMap<String, HashMap<String, P>>,
-        hash_of: impl Fn(&P) -> &str,
+        read: u64,
         kind: &str,
     ) -> Result<(), Error> {
-        let mut new_cards = 0usize;
-        for (from, pairs) in pairs {
-            for (to, pair) in pairs {
-                let key = PairCardKey {
-                    from: from.clone(),
-                    to: to.clone(),
-                    hash: hash_of(pair).to_owned(),
-                };
-                if !retained.contains_key(&key) {
-                    new_cards = new_cards.saturating_add(1);
-                }
-            }
-        }
-        if retained.len().saturating_add(new_cards) > MAX_RETAINED_PAIR_CARDS {
+        if pairs.values().map(HashMap::len).sum::<usize>() > MAX_RETAINED_PAIR_CARDS {
             return Err(Error::Protocol(format!(
-                "Too many distinct {kind} pair cards were served by this maker"
+                "Too many {kind} pair cards were served by this maker"
             )));
         }
-
         for (from, pairs) in pairs {
             for (to, pair) in pairs {
                 let key = PairCardKey {
                     from: from.clone(),
                     to: to.clone(),
-                    hash: hash_of(pair).to_owned(),
+                    hash: pair.hash().to_owned(),
                 };
-                match retained.entry(key) {
-                    std::collections::hash_map::Entry::Occupied(mut entry) => {
-                        let conflicts = matches!(
-                            entry.get(),
-                            RetainedPairCard::Card(previous) if previous != pair
-                        );
-                        if conflicts {
-                            entry.insert(RetainedPairCard::Conflicting);
-                        }
-                    }
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(RetainedPairCard::Card(pair.clone()));
-                    }
-                }
+                let entry = retained.entry(key).or_insert_with(|| RetainedPairCard {
+                    card: Some(pair.clone()),
+                    last_read: read,
+                });
+                entry.last_read = read;
+                entry.card = entry
+                    .card
+                    .take()
+                    .filter(|card| card.same_terms(pair))
+                    .map(|_| pair.clone());
+            }
+        }
+        let excess = retained.len().saturating_sub(MAX_RETAINED_PAIR_CARDS);
+        if excess > 0 {
+            let mut by_age: Vec<_> = retained
+                .iter()
+                .map(|(key, entry)| (entry.last_read, key.clone()))
+                .collect();
+            by_age.sort_unstable_by_key(|(last_read, _)| *last_read);
+            for (_, key) in by_age.into_iter().take(excess) {
+                retained.remove(&key);
             }
         }
         Ok(())
@@ -478,8 +506,10 @@ impl RetainedPairCards {
             hash: pair_hash.to_owned(),
         };
         match retained.get(&key) {
-            Some(RetainedPairCard::Card(pair)) => Ok(Some(pair.clone())),
-            Some(RetainedPairCard::Conflicting) => Err(Error::Protocol(format!(
+            Some(RetainedPairCard {
+                card: Some(pair), ..
+            }) => Ok(Some(pair.clone())),
+            Some(_) => Err(Error::Protocol(format!(
                 "The maker served different {kind} pair cards with the same pairHash"
             ))),
             None => Err(Error::Protocol(format!(
@@ -489,30 +519,18 @@ impl RetainedPairCards {
     }
 
     fn remember_submarine(&mut self, pairs: &GetSubmarinePairsResponse) -> Result<(), Error> {
-        Self::remember(
-            &mut self.submarine,
-            &pairs.pairs,
-            |pair| pair.hash.as_str(),
-            "submarine",
-        )
+        self.reads += 1;
+        Self::remember(&mut self.submarine, &pairs.pairs, self.reads, "submarine")
     }
 
     fn remember_reverse(&mut self, pairs: &GetReversePairsResponse) -> Result<(), Error> {
-        Self::remember(
-            &mut self.reverse,
-            &pairs.pairs,
-            |pair| pair.hash.as_str(),
-            "reverse",
-        )
+        self.reads += 1;
+        Self::remember(&mut self.reverse, &pairs.pairs, self.reads, "reverse")
     }
 
     fn remember_chain(&mut self, pairs: &GetChainPairsResponse) -> Result<(), Error> {
-        Self::remember(
-            &mut self.chain,
-            &pairs.pairs,
-            |pair| pair.hash.as_str(),
-            "chain",
-        )
+        self.reads += 1;
+        Self::remember(&mut self.chain, &pairs.pairs, self.reads, "chain")
     }
 }
 
@@ -2055,8 +2073,9 @@ impl BoltzApiClientV2 {
         pairs.expected_liquid_asset_context(from, to)
     }
 
-    /// The immutable submarine card this client previously returned for the
-    /// route and hash. A pinned create must resolve here before any maker I/O.
+    /// The submarine card this client previously returned for the route and
+    /// hash, with the limits and miner fees of its latest read. A pinned create
+    /// must resolve here before any maker I/O.
     pub fn retained_submarine_pair(
         &self,
         from: &str,
@@ -6178,7 +6197,7 @@ mod tests {
     }
 
     #[test]
-    fn retained_pair_card_is_immutable_for_its_hash() {
+    fn retained_pair_card_keeps_its_terms_for_its_hash() {
         let first: GetReversePairsResponse = serde_json::from_value(serde_json::json!({
             "BTC": { "BTC": {
                 "hash": "h1",
@@ -6226,6 +6245,102 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_retained_pair_card_follows_live_limits_and_miner_fees() {
+        let limits =
+            serde_json::json!({ "maximal": 9_000, "minimal": 1_000, "maximalZeroConf": 0 });
+        let moved = serde_json::json!({ "maximal": 8_000, "minimal": 2_000, "maximalZeroConf": 5 });
+        let user = serde_json::json!({ "lockup": 3, "claim": 4 });
+        let submarine = |limits: &serde_json::Value, miner: u64, percentage: f64| {
+            serde_json::from_value::<GetSubmarinePairsResponse>(serde_json::json!({
+                "BTC": { "BTC": { "hash": "h", "rate": 1.0, "limits": limits,
+                    "fees": { "percentage": percentage, "minerFees": miner } } },
+            }))
+            .unwrap()
+        };
+        let reverse = |limits: &serde_json::Value, miner: u64, percentage: f64| {
+            serde_json::from_value::<GetReversePairsResponse>(serde_json::json!({
+                "BTC": { "BTC": { "hash": "h", "rate": 1.0, "limits": limits,
+                    "fees": { "percentage": percentage,
+                        "minerFees": { "lockup": miner, "claim": 4 } } } },
+            }))
+            .unwrap()
+        };
+        let chain = |limits: &serde_json::Value, miner: u64, percentage: f64| {
+            serde_json::from_value::<GetChainPairsResponse>(serde_json::json!({
+                "BTC": { "BTC": { "hash": "h", "rate": 1.0, "limits": limits,
+                    "fees": { "percentage": percentage,
+                        "minerFees": { "server": miner, "user": user } } } },
+            }))
+            .unwrap()
+        };
+        let mut retained = RetainedPairCards::default();
+        macro_rules! check {
+            ($cards:ident, $remember:ident, $miner:expr) => {{
+                let get = |retained: &RetainedPairCards| {
+                    RetainedPairCards::accepted(&retained.$cards, "BTC", "BTC", Some("h"), "k")
+                };
+                retained.$remember(&$cards(&limits, 100, 0.5)).unwrap();
+                retained.$remember(&$cards(&moved, 250, 0.5)).unwrap();
+                let card = get(&retained).unwrap().unwrap();
+                assert_eq!(card.limits.maximal, 8_000);
+                assert_eq!(card.limits.minimal, 2_000);
+                assert_eq!($miner(&card.fees.miner_fees), 250);
+                // Other terms under the hash stay refused, also once the
+                // first ones are back.
+                retained.$remember(&$cards(&moved, 250, 0.6)).unwrap();
+                assert!(get(&retained).is_err());
+                retained.$remember(&$cards(&limits, 100, 0.5)).unwrap();
+                assert!(get(&retained).is_err());
+            }};
+        }
+        check!(submarine, remember_submarine, |fee: &u64| *fee);
+        check!(reverse, remember_reverse, |fee: &PairMinerFees| fee.lockup);
+        check!(chain, remember_chain, |fee: &ChainMinerFees| fee.server);
+    }
+
+    #[test]
+    fn retained_pair_cards_drop_the_ones_not_served_for_longest() {
+        let card = |hash: String| {
+            serde_json::json!({
+                "hash": hash,
+                "rate": 1.0,
+                "limits": { "maximal": 9_000, "minimal": 1_000 },
+                "fees": { "percentage": 0.5, "minerFees": { "lockup": 1, "claim": 1 } },
+            })
+        };
+        let parse = |pairs| serde_json::from_value::<GetReversePairsResponse>(pairs).unwrap();
+        let mut retained = RetainedPairCards::default();
+        // One route's price moves on every read, the other's never does.
+        let reads = 3 * MAX_RETAINED_PAIR_CARDS;
+        for n in 0..reads {
+            let pairs = serde_json::json!({
+                "BTC": { "L-USDT": card(format!("h{n}")), "BTC": card("still".into()) },
+            });
+            retained.remember_reverse(&parse(pairs)).unwrap();
+        }
+        assert_eq!(retained.reverse.len(), MAX_RETAINED_PAIR_CARDS);
+        let get = |to: &str, hash: &str| {
+            RetainedPairCards::accepted(&retained.reverse, "BTC", to, Some(hash), "reverse")
+        };
+        assert!(get("BTC", "still").is_ok());
+        assert!(get("L-USDT", &format!("h{}", reads - 1)).is_ok());
+        assert!(get(
+            "L-USDT",
+            &format!("h{}", reads - MAX_RETAINED_PAIR_CARDS + 1)
+        )
+        .is_ok());
+        assert!(get("L-USDT", "h0").is_err());
+
+        // One answer larger than the whole store is refused.
+        let flood: serde_json::Map<_, _> = (0..=MAX_RETAINED_PAIR_CARDS)
+            .map(|n| (format!("T{n}"), card(format!("f{n}"))))
+            .collect();
+        let flood = parse(serde_json::json!({ "BTC": flood }));
+        assert!(retained.remember_reverse(&flood).is_err());
+        assert_eq!(retained.reverse.len(), MAX_RETAINED_PAIR_CARDS);
     }
 
     #[test]
