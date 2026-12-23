@@ -388,9 +388,12 @@ pub struct SubmarinePair {
     pub fee_asset_id: Option<String>,
 }
 
-/// How many cards of each kind a client keeps. Past it, the ones the maker
-/// stopped serving longest ago go first.
-const MAX_RETAINED_PAIR_CARDS: usize = 1_024;
+/// How many routes of each kind a client keeps cards for, and how many cards
+/// for each. Past the second, the cards the maker stopped serving longest ago
+/// go first. A read serves one card a route, so other routes never push a
+/// card out.
+const MAX_RETAINED_ROUTES: usize = 256;
+const MAX_RETAINED_CARDS_PER_ROUTE: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct PairCardKey {
@@ -452,9 +455,16 @@ impl RetainedPairCards {
         read: u64,
         kind: &str,
     ) -> Result<(), Error> {
-        if pairs.values().map(HashMap::len).sum::<usize>() > MAX_RETAINED_PAIR_CARDS {
+        let mut routes: HashSet<(&str, &str)> = retained
+            .keys()
+            .map(|key| (key.from.as_str(), key.to.as_str()))
+            .collect();
+        for (from, pairs) in pairs {
+            routes.extend(pairs.keys().map(|to| (from.as_str(), to.as_str())));
+        }
+        if routes.len() > MAX_RETAINED_ROUTES {
             return Err(Error::Protocol(format!(
-                "Too many {kind} pair cards were served by this maker"
+                "Too many distinct {kind} routes were served by this maker"
             )));
         }
         for (from, pairs) in pairs {
@@ -476,15 +486,19 @@ impl RetainedPairCards {
                     .map(|_| pair.clone());
             }
         }
-        let excess = retained.len().saturating_sub(MAX_RETAINED_PAIR_CARDS);
-        if excess > 0 {
-            let mut by_age: Vec<_> = retained
-                .iter()
-                .map(|(key, entry)| (entry.last_read, key.clone()))
-                .collect();
-            by_age.sort_unstable_by_key(|(last_read, _)| *last_read);
-            for (_, key) in by_age.into_iter().take(excess) {
-                retained.remove(&key);
+        for (from, pairs) in pairs {
+            for to in pairs.keys() {
+                let route = || {
+                    retained
+                        .iter()
+                        .filter(|(key, _)| key.from == *from && key.to == *to)
+                };
+                if route().count() > MAX_RETAINED_CARDS_PER_ROUTE {
+                    let oldest = route()
+                        .min_by_key(|(_, entry)| entry.last_read)
+                        .map(|(key, _)| key.clone());
+                    oldest.and_then(|key| retained.remove(&key));
+                }
             }
         }
         Ok(())
@@ -6314,14 +6328,14 @@ mod tests {
         let parse = |pairs| serde_json::from_value::<GetReversePairsResponse>(pairs).unwrap();
         let mut retained = RetainedPairCards::default();
         // One route's price moves on every read, the other's never does.
-        let reads = 3 * MAX_RETAINED_PAIR_CARDS;
+        let reads = 3 * MAX_RETAINED_CARDS_PER_ROUTE;
         for n in 0..reads {
             let pairs = serde_json::json!({
                 "BTC": { "L-USDT": card(format!("h{n}")), "BTC": card("still".into()) },
             });
             retained.remember_reverse(&parse(pairs)).unwrap();
         }
-        assert_eq!(retained.reverse.len(), MAX_RETAINED_PAIR_CARDS);
+        assert_eq!(retained.reverse.len(), MAX_RETAINED_CARDS_PER_ROUTE + 1);
         let get = |to: &str, hash: &str| {
             RetainedPairCards::accepted(&retained.reverse, "BTC", to, Some(hash), "reverse")
         };
@@ -6329,18 +6343,18 @@ mod tests {
         assert!(get("L-USDT", &format!("h{}", reads - 1)).is_ok());
         assert!(get(
             "L-USDT",
-            &format!("h{}", reads - MAX_RETAINED_PAIR_CARDS + 1)
+            &format!("h{}", reads - MAX_RETAINED_CARDS_PER_ROUTE)
         )
         .is_ok());
         assert!(get("L-USDT", "h0").is_err());
 
-        // One answer larger than the whole store is refused.
-        let flood: serde_json::Map<_, _> = (0..=MAX_RETAINED_PAIR_CARDS)
+        // Invented routes are refused and push no card out.
+        let flood: serde_json::Map<_, _> = (0..MAX_RETAINED_ROUTES)
             .map(|n| (format!("T{n}"), card(format!("f{n}"))))
             .collect();
         let flood = parse(serde_json::json!({ "BTC": flood }));
         assert!(retained.remember_reverse(&flood).is_err());
-        assert_eq!(retained.reverse.len(), MAX_RETAINED_PAIR_CARDS);
+        assert_eq!(retained.reverse.len(), MAX_RETAINED_CARDS_PER_ROUTE + 1);
     }
 
     #[test]
