@@ -6,6 +6,9 @@ on:
 
 name: build
 
+permissions:
+  contents: read
+
 env:
   RUSTUP_TOOLCHAIN: 1.100.0
 
@@ -16,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Generate cache key
         run: echo "${{ env.RUSTUP_TOOLCHAIN }}" | tee .cache_key
       - name: cache
@@ -43,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Add wasm target
