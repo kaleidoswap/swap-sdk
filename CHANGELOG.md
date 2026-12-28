@@ -126,6 +126,15 @@ All notable changes to this project will be documented in this file.
   archives with `yauzl` 3.4.0 instead of `extract-zip` 2.0.1. It writes only
   regular files and directories, and fails the install on a symlink entry or
   one whose path leaves the package directory.
+- Release: the tag workflow's preflight refuses a commit on which a check
+  that `trunk` requires did not pass (`scripts/check_commit_checks.py`). A
+  rehearsal runs the same read against the `trunk` tip without failing on
+  it.
+- The regtest test relay (`regtest/proxy`) listens on loopback, relays only to
+  the regtest bitcoind, elementsd and LND, answers only pages served from the
+  local machine, and no longer logs request headers or bodies. Its
+  dependencies move to Flask 3.1.3, flask-cors 6.0.5, requests 2.34.2,
+  gunicorn 27.0.1 and Werkzeug 3.1.9.
 
 ### Changed — documentation
 
@@ -136,6 +145,28 @@ All notable changes to this project will be documented in this file.
 - `docs/releasing.md` no longer names a stale latest release tag or asserts
   the state of the `release` environment's administrator bypass; it says to
   read both before releasing.
+- Every README opens with a short `KaleidoSwap` quickstart (quote, start,
+  follow, resume at startup) before the engine material, and the root README
+  gains a table of which routes `KaleidoSwap` serves and where each binding
+  reaches the engine for the rest. The Rust quickstart now compiles, and the
+  install table no longer names a release or a toolchain version.
+- New `simple/resume` examples for Rust (`cargo run --example simple_resume`)
+  and Python.
+
+### Changed — packaging
+
+- The macOS arm64 Python wheel is cross-compiled on an Intel macOS runner
+  and installed on a native arm64 runner before a release is sealed. The
+  React Native Android libraries are built on Linux; the iOS build refuses
+  any generated source that differs from the Android build's copy. The
+  published file names and platform tags are unchanged.
+
+### Changed — React Native
+
+- `kaleidoswap-react-native/arkade` re-exports `kaleidoswap/arkade` instead of
+  the deprecated `@kaleidorg/swap-sdk/arkade`. The optional peer dependencies
+  are now `kaleidoswap`, `@arkade-os/sdk` and `@arkade-os/swap`, with the
+  `@arkade-os/*` ranges of the `kaleidoswap` package.
 
 ## [0.19.0] - 2026-12-18
 

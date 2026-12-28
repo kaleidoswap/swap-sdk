@@ -11,6 +11,97 @@ an explicit base URL. Endpoint support varies by maker and binding; see the
 [maker/upstream compatibility matrix](docs/compatibility.md) for submarine
 co-signing, public raw broadcast and BOLT12 routes.
 
+## Quickstart: `KaleidoSwap`
+
+Most integrations want the high-level `KaleidoSwap`: you name what you pay and
+what you receive, and the SDK prices the route, creates the swap, and follows
+it to the end, claiming or refunding on its own. The store and the signer are
+yours; the SDK holds no key material and never funds anything on your behalf.
+
+```rust
+use std::sync::Arc;
+
+use kaleidoswap::kaleidoswap::{
+    Amount, Asset, FileStore, KaleidoSwap, KaleidoSwapOptions, MnemonicSigner, QuoteRequest,
+    StartOptions,
+};
+use kaleidoswap::network::Network;
+
+async fn run(mnemonic: &str, liquid_address: String) -> anyhow::Result<()> {
+    let network = Network::Signet;
+    let kaleido = KaleidoSwap::new(KaleidoSwapOptions {
+        network,
+        store: Arc::new(FileStore::new("swaps")),
+        signer: Arc::new(MnemonicSigner::from_swap_mnemonic(mnemonic, None, network)?),
+        maker_url: None,
+        api_key: None, // a partner sets its public `kld_` key here
+        bitcoin_esplora_url: None,
+        liquid_esplora_url: None,
+        poll_interval: None,
+        fee_sat_per_vb: None,
+        fee_policy: None,
+        quote_ttl: None,
+        maker_timeout: None,
+        reverse_timeout_headroom: None,
+    })?;
+
+    // At startup: finish or refund whatever a previous run left in the store,
+    // and follow what is still in flight.
+    let report = kaleido.resume().await?;
+    for swap in &report.resumed {
+        swap.settled().await?;
+    }
+
+    // Quote, start, follow.
+    let quote = kaleido
+        .quote(QuoteRequest {
+            pay: Asset::BtcLightning,
+            receive: Asset::BtcLiquid,
+            amount: Amount::Pay(50_000),
+        })
+        .await?
+        .quote()
+        .map_err(|refusal| anyhow::anyhow!("{:?}: {}", refusal.reason, refusal.message))?;
+    let swap = kaleido
+        .start(
+            &quote,
+            StartOptions {
+                destination: Some(liquid_address),
+                refund_address: None,
+            },
+        )
+        .await?;
+    println!("pay {}", swap.action().invoice.unwrap_or_default());
+    swap.watch(|phase| println!("{}", phase.as_str())).await?;
+    Ok(())
+}
+```
+
+Runnable versions: [`examples/simple/`](examples/README.md). The same flow in
+[Python](bindings/python/README.md), [TypeScript](typescript-sdk/README.md) and
+[React Native](packages/react-native/README.md#quickstart-kaleidoswap).
+
+### Routes
+
+`KaleidoSwap` serves Lightning ↔ on-chain BTC and Lightning ↔ L-BTC. Every
+other route is a `PairUnavailable` refusal whose message names the engine call
+to use instead. The engine is the same Rust code under every binding: the
+cells name where a binding reaches it.
+
+| Route | `KaleidoSwap` | Rust | Python | TypeScript | React Native |
+| --- | --- | --- | --- | --- | --- |
+| Submarine / reverse, BTC (Lightning ↔ on-chain) | Yes | Yes | Yes | Yes | Yes |
+| Submarine / reverse, L-BTC (Lightning ↔ Liquid) | Yes | Yes | Yes | Yes | Yes |
+| Chain swap, BTC ↔ L-BTC | No | `post_chain_req` | `create_chain_swap` | `createChainSwap` | `createChainSwap` |
+| L-USDT (Liquid) | No | Engine, caller-funded Liquid spend | Engine | Engine | Engine |
+| RGB (on-chain) | No | Engine, with your rgb-lib wallet | Engine, with your rgb-lib wallet | Engine, with your rgb-lib wallet | Engine, with your rgb-lib wallet |
+| Arkade | No | Corridor quote only | Corridor quote only | Corridor quote, and the `kaleidoswap/arkade` venue | Corridor quote, and `kaleidoswap-react-native/arkade` |
+
+The Arkade venue is the part that funds and claims on an Ark wallet; it is
+TypeScript over `@arkade-os/sdk`, so it exists only where that runs.
+RGB over Lightning is served by the maker's market API through an RGB Lightning
+node, not by this SDK, and Spark is not settled here.
+
 ### Networks
 
 | `Network` | Default maker | Bitcoin chain access |
@@ -104,41 +195,7 @@ swap and returns what to pay or fund, and the swap follows itself to the end;
 store and the signer are yours: the SDK holds no key material and never
 funds anything on your behalf.
 
-```rust
-use std::sync::Arc;
-use kaleidoswap::kaleidoswap::*;
-use kaleidoswap::network::Network;
-
-let kaleido = KaleidoSwap::new(KaleidoSwapOptions {
-    network: Network::Signet,
-    store: Arc::new(FileStore::new("swaps")),
-    signer: Arc::new(MnemonicSigner::from_swap_mnemonic(&mnemonic, None, Network::Signet)?),
-    maker_url: None,
-    bitcoin_esplora_url: None,
-    liquid_esplora_url: None,
-    poll_interval: None,
-    fee_sat_per_vb: None,
-    fee_policy: None,
-    quote_ttl: None,
-    maker_timeout: None,
-})?;
-kaleido.resume().await?;
-
-let quote = kaleido
-    .quote(QuoteRequest {
-        pay: Asset::BtcLightning,
-        receive: Asset::BtcLiquid,
-        amount: Amount::Pay(50_000),
-    })
-    .await?
-    .quote()
-    .map_err(|refusal| refusal.message)?;
-let swap = kaleido
-    .start(&quote, StartOptions { destination: Some(address), refund_address: None })
-    .await?;
-println!("pay {}", swap.action().invoice.unwrap());
-swap.settled().await?;
-```
+The [quickstart](#quickstart-kaleidoswap) above is the whole flow.
 
 Both sides are yours to name, each an `Asset`: what it is and where it lives
 (`BtcLightning`, `BtcOnchain`, `BtcLiquid`, `UsdtLiquid`, `BtcArkade`,
@@ -292,15 +349,15 @@ rejected locally.
 
 | Surface | Install | Supported runtime |
 |---|---|---|
-| Rust | `kaleidoswap = { git = "https://github.com/kaleidoswap/swap-sdk", tag = "v0.12.0" }` | Rust 1.88+, native and `wasm32-unknown-unknown` |
+| Rust | `kaleidoswap = { git = "https://github.com/kaleidoswap/swap-sdk", tag = "<release tag>" }` | The toolchain in `rust-toolchain.toml`, native and `wasm32-unknown-unknown` |
 | Python | `pip install kaleidoswap` | Python 3.10+; wheels for Linux x86_64/aarch64, macOS x86_64/arm64, Windows x86_64, sdist elsewhere |
 | TypeScript | `npm install kaleidoswap` | Browsers and Node 22+; `await init()` takes no argument in either |
 | React Native | `npm install kaleidoswap-react-native` | iOS and Android, new architecture; a bare or prebuilt app, not Expo Go |
 
-Both registries are live and carry every release through `0.12.0`:
-`kaleidoswap` on PyPI (five platform wheels plus an sdist) and
-`kaleidoswap` on npm. npm has no `0.1.0` — that version reached PyPI
-only; see the `0.1.1` changelog entry. The Rust crate is not published to
+Both registries are live: `kaleidoswap` on PyPI (platform wheels plus an
+sdist) and `kaleidoswap` on npm. Releases and their tags are on the
+[releases page](https://github.com/kaleidoswap/swap-sdk/releases); the
+changelog names what each one carries. The Rust crate is not published to
 crates.io — depend on it by tag.
 
 The distribution rename to `kaleidoswap` is what cleared the public PyPI
@@ -383,8 +440,9 @@ Native bindings expose the same core constructor as
 - **React Native (UniFFI):** see
   [`packages/react-native/`](packages/react-native/README.md). `make rn-build`
   cross-compiles the bindings crate for iOS and Android and regenerates the
-  turbo module. The Arkade corridor is not part of the native module — it stays
-  TypeScript and is re-exported from `kaleidoswap/arkade`.
+  turbo module. The Arkade venue is not part of the native module — it stays
+  TypeScript and is re-exported from `kaleidoswap/arkade` by the package's
+  `/arkade` entry.
 
   Published with every release beside the browser package: the release
   pipeline seals both npm tarballs in one bundle and attaches the compiled
