@@ -527,7 +527,7 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_func_validate_chain_timeout_headroom() != 34718:
+    if lib.uniffi_kaleidoswap_checksum_func_validate_chain_timeout_headroom() != 2744:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -535,6 +535,10 @@ def _uniffi_check_api_checksums(lib):
         lib.uniffi_kaleidoswap_checksum_func_validate_reverse_timeout_headroom()
         != 42093
     ):
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if lib.uniffi_kaleidoswap_checksum_func_validate_submarine_refund_timeout() != 9273:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -2666,6 +2670,13 @@ _UniffiLib.uniffi_kaleidoswap_fn_func_validate_reverse_timeout_headroom.argtypes
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_kaleidoswap_fn_func_validate_reverse_timeout_headroom.restype = None
+_UniffiLib.uniffi_kaleidoswap_fn_func_validate_submarine_refund_timeout.argtypes = (
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.c_uint32,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_kaleidoswap_fn_func_validate_submarine_refund_timeout.restype = None
 _UniffiLib.ffi_kaleidoswap_rustbuffer_alloc.argtypes = (
     ctypes.c_uint64,
     ctypes.POINTER(_UniffiRustCallStatus),
@@ -2902,6 +2913,8 @@ _UniffiLib.uniffi_kaleidoswap_checksum_func_validate_chain_timeout_headroom.rest
 )
 _UniffiLib.uniffi_kaleidoswap_checksum_func_validate_reverse_timeout_headroom.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_func_validate_reverse_timeout_headroom.restype = ctypes.c_uint16
+_UniffiLib.uniffi_kaleidoswap_checksum_func_validate_submarine_refund_timeout.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_func_validate_submarine_refund_timeout.restype = ctypes.c_uint16
 _UniffiLib.uniffi_kaleidoswap_checksum_method_btcliketransaction_hex.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_btcliketransaction_hex.restype = (
     ctypes.c_uint16
@@ -13865,6 +13878,8 @@ class SwapRestoreType(enum.Enum):
 
     CHAIN = 2
 
+    UNKNOWN = 3
+
 
 class _UniffiConverterTypeSwapRestoreType(_UniffiConverterRustBuffer):
     @staticmethod
@@ -13876,6 +13891,8 @@ class _UniffiConverterTypeSwapRestoreType(_UniffiConverterRustBuffer):
             return SwapRestoreType.SUBMARINE
         if variant == 3:
             return SwapRestoreType.CHAIN
+        if variant == 4:
+            return SwapRestoreType.UNKNOWN
         raise InternalError("Raw enum value doesn't match any cases")
 
     @staticmethod
@@ -13885,6 +13902,8 @@ class _UniffiConverterTypeSwapRestoreType(_UniffiConverterRustBuffer):
         if value == SwapRestoreType.SUBMARINE:
             return
         if value == SwapRestoreType.CHAIN:
+            return
+        if value == SwapRestoreType.UNKNOWN:
             return
         raise ValueError(value)
 
@@ -13896,6 +13915,8 @@ class _UniffiConverterTypeSwapRestoreType(_UniffiConverterRustBuffer):
             buf.write_i32(2)
         if value == SwapRestoreType.CHAIN:
             buf.write_i32(3)
+        if value == SwapRestoreType.UNKNOWN:
+            buf.write_i32(4)
 
 
 class TransactionChain(enum.Enum):
@@ -20716,8 +20737,9 @@ def validate_chain_timeout_headroom(
     """
     Refuse to fund a chain swap whose claim leg (`to_chain`, the server's
     lock) is within `min_claim_headroom_blocks` of its timeout at `to_height`,
-    or whose lockup leg on `from_chain` does not outlast it. Both heights come
-    from trusted chain clients.
+    or whose lockup leg on `from_chain` does not outlast it or, on mainnet,
+    times out more than fourteen days ahead. Both heights come from trusted
+    chain clients.
     """
 
     _UniffiConverterTypeCreateChainResponse.check_lower(response)
@@ -20766,6 +20788,31 @@ def validate_reverse_timeout_headroom(
         _UniffiConverterTypeCreateReverseResponse.lower(response),
         _UniffiConverterUInt32.lower(current_height),
         _UniffiConverterUInt32.lower(min_headroom_blocks),
+    )
+
+
+def validate_submarine_refund_timeout(
+    response: "CreateSubmarineResponse", chain: "Chain", current_height: "int"
+) -> None:
+    """
+    Refuse to fund a submarine swap whose refund timeout has passed at
+    `current_height` or, on mainnet, lies more than fourteen days ahead: the
+    lockup is ours again only at that timeout. `current_height` is the lockup
+    chain's tip from a trusted chain client.
+    """
+
+    _UniffiConverterTypeCreateSubmarineResponse.check_lower(response)
+
+    _UniffiConverterTypeChain.check_lower(chain)
+
+    _UniffiConverterUInt32.check_lower(current_height)
+
+    _uniffi_rust_call_with_error(
+        _UniffiConverterTypeError,
+        _UniffiLib.uniffi_kaleidoswap_fn_func_validate_submarine_refund_timeout,
+        _UniffiConverterTypeCreateSubmarineResponse.lower(response),
+        _UniffiConverterTypeChain.lower(chain),
+        _UniffiConverterUInt32.lower(current_height),
     )
 
 
@@ -20915,6 +20962,7 @@ __all__ = [
     "resolve_lightning_address",
     "validate_chain_timeout_headroom",
     "validate_reverse_timeout_headroom",
+    "validate_submarine_refund_timeout",
     "BtcLikeTransaction",
     "ChainClient",
     "FileStore",

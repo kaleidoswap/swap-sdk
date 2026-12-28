@@ -366,7 +366,21 @@ pub async fn fetch_invoice_with_options(
     amount_msats: u64,
     options: &LnurlOptions,
 ) -> Result<String, Error> {
-    fetch_invoice_with_http(address, amount_msats, &LnurlHttp::new(options)?).await
+    let invoice = fetch_invoice_with_http(address, amount_msats, &LnurlHttp::new(options)?).await?;
+    ensure_unexpired(&invoice, crate::util::unix_now())?;
+    Ok(invoice)
+}
+
+/// A provider must answer with an invoice that can still be paid at `now`,
+/// Unix seconds.
+fn ensure_unexpired(invoice: &str, now: u64) -> Result<(), Error> {
+    let invoice = Bolt11Invoice::from_str(invoice).map_err(Error::Bolt11)?;
+    if invoice.expires_at().is_some_and(|at| at.as_secs() <= now) {
+        return Err(Error::Protocol(
+            "LNURL provider returned an expired invoice".into(),
+        ));
+    }
+    Ok(())
 }
 
 async fn fetch_invoice_with_http(
@@ -536,6 +550,24 @@ mod tests {
             allow_private_hosts,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn an_expired_invoice_is_refused() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/lnurl-v1/invoice.json"))
+                .unwrap();
+        let invoice = fixture["invoice"].as_str().unwrap();
+        let expires_at = Bolt11Invoice::from_str(invoice)
+            .unwrap()
+            .expires_at()
+            .unwrap()
+            .as_secs();
+        assert!(ensure_unexpired(invoice, expires_at - 1).is_ok());
+        assert!(ensure_unexpired(invoice, expires_at)
+            .unwrap_err()
+            .message()
+            .contains("expired"));
     }
 
     #[test]

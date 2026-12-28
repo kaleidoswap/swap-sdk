@@ -98,6 +98,23 @@ All notable changes to this project will be documented in this file.
 - Custom swap stores must implement atomic create-if-absent. Restoration
   checks the configured maker and network. Recovery proofs now use the v2
   transcript with the canonical maker API base and require a compatible maker.
+- Esplora clients follow no redirect, read at most 32 MiB of a response, report
+  a failed read with its HTTP status, and check that a transaction is the one
+  they asked for. An Esplora URL that redirects must be replaced by its target.
+- Maker requests have a deadline of 60 seconds when the caller sets none
+  (`boltz::DEFAULT_MAKER_TIMEOUT`).
+- `CreateChainResponse::validate_amounts` checks the lockup leg's `bip21`, as
+  `CreateSubmarineResponse::validate_amounts` does.
+- `submarine_cooperative_claim` checks the preimage against the swap script as
+  well as the invoice.
+- `check_direct_transaction` checks the payment before it broadcasts it, and
+  returns an error for a script that has no amount to check it against.
+- `SwapScript::reverse_from_swap_resp` returns an error, instead of panicking,
+  when the on-chain amount is below the claim fee.
+- LNURL-pay refuses an invoice that has expired.
+- `SwapRestoreType::Unknown` takes a swap type this version does not know, so
+  one such entry no longer fails the whole restore. A `match` on the enum needs
+  the new arm.
 - LNURL and maker HTTP responses are read incrementally with protocol-specific
   size limits on native and browser targets.
 - `kaleidoswap-react-native`: the postinstall script unpacks the native

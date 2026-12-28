@@ -2910,6 +2910,10 @@ impl SwapScriptCommon for LiquidSwapScript {
         self.receiver_pubkey
     }
 
+    fn hashlock(&self) -> hash160::Hash {
+        self.hashlock
+    }
+
     /// Compute the Musig partial signature.
     /// This is used to cooperatively close a Submarine or Chain Swap.
     fn partial_sign(

@@ -2,10 +2,11 @@ use crate::error::Error;
 use crate::network::{
     BitcoinChain, BitcoinClient, LiquidChain, LiquidClient, OutputSpend, OutputStatus,
 };
+use crate::util::response_body;
 use bitcoin::ScriptBuf;
 use elements::hex::DisplayHex;
 use elements::pset::serialize::Serialize;
-use reqwest::Response;
+use reqwest::StatusCode;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -28,6 +29,77 @@ pub const DEFAULT_LIQUID_REGTEST_NODE: &str = "http://localhost:4003/api";
 
 pub const DEFAULT_ESPLORA_TIMEOUT_SECS: u64 = 30;
 
+/// The largest response body read from an Esplora: room for a raw transaction
+/// of block size and for a page of address history.
+const ESPLORA_RESPONSE_BODY_LIMIT: usize = 32 * 1024 * 1024;
+
+/// The client used when the caller brings none: it follows no redirect. In the
+/// browser `fetch` decides about redirects, and [`send`] refuses the answer of
+/// one.
+fn default_http_client() -> reqwest::Client {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            // Fails only where `reqwest::Client::new` panics too.
+            .expect("reqwest client with a redirect policy and no other configuration")
+    }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        reqwest::Client::new()
+    }
+}
+
+/// An answer whose body has been read in full.
+struct EsploraResponse {
+    status: StatusCode,
+    body: Vec<u8>,
+}
+
+impl EsploraResponse {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    /// This answer, or an error naming its status when it is not a success.
+    fn ok(self) -> Result<Self, Error> {
+        if self.status.is_success() {
+            return Ok(self);
+        }
+        Err(Error::Esplora(format!(
+            "Request failed ({}): {}",
+            self.status,
+            self.text().trim()
+        )))
+    }
+}
+
+/// Sends `request` and reads its body up to [`ESPLORA_RESPONSE_BODY_LIMIT`].
+/// The answer of a redirect is an error, also when a caller's own client
+/// followed it.
+async fn send(
+    client: &reqwest::Client,
+    request: reqwest::RequestBuilder,
+) -> Result<EsploraResponse, Error> {
+    let request = request.build().map_err(|e| Error::Esplora(e.to_string()))?;
+    let url = request.url().clone();
+    let response = client
+        .execute(request)
+        .await
+        .map_err(|e| Error::Esplora(e.to_string()))?;
+    let status = response.status();
+    if status.is_redirection() || response.url() != &url {
+        return Err(Error::Esplora(format!(
+            "Redirects are not followed (status {status})"
+        )));
+    }
+    let body = response_body::reqwest_bytes(response, ESPLORA_RESPONSE_BODY_LIMIT, "Esplora")
+        .await
+        .map_err(|e| Error::Esplora(e.message()))?;
+    Ok(EsploraResponse { status, body })
+}
+
 #[derive(Clone)]
 pub struct EsploraBitcoinClient {
     client: reqwest::Client,
@@ -38,7 +110,7 @@ pub struct EsploraBitcoinClient {
 
 impl EsploraBitcoinClient {
     pub fn new(network: BitcoinChain, url: &str, timeout: u64) -> Self {
-        Self::with_client(reqwest::Client::new(), network, url, timeout)
+        Self::with_client(default_http_client(), network, url, timeout)
     }
 
     pub fn with_client(
@@ -173,8 +245,10 @@ impl EsploraBitcoinClient {
 impl BitcoinClient for EsploraBitcoinClient {
     async fn get_address_balance(&self, address: &bitcoin::Address) -> Result<(u64, i64), Error> {
         let url = format!("{}/address/{}", self.base_url, address);
-        let response = get_with_retry(&self.client, &url, self.timeout).await?;
-        let address_info: AddressInfo = serde_json::from_str(&response.text().await?)?;
+        let response = get_with_retry(&self.client, &url, self.timeout)
+            .await?
+            .ok()?;
+        let address_info: AddressInfo = serde_json::from_str(&response.text())?;
 
         let confirmed_balance = address_info
             .chain_stats
@@ -195,9 +269,11 @@ impl BitcoinClient for EsploraBitcoinClient {
         address: &bitcoin::Address,
     ) -> Result<Vec<(bitcoin::OutPoint, bitcoin::TxOut)>, Error> {
         let url = format!("{}/address/{}/txs", self.base_url, address);
-        let response = get_with_retry(&self.client, &url, self.timeout).await?;
+        let response = get_with_retry(&self.client, &url, self.timeout)
+            .await?
+            .ok()?;
 
-        let txs: Vec<Transaction> = serde_json::from_str(&response.text().await?)?;
+        let txs: Vec<Transaction> = serde_json::from_str(&response.text())?;
 
         Self::extract_address_utxos(&txs, &address.to_string(), false)
     }
@@ -207,33 +283,38 @@ impl BitcoinClient for EsploraBitcoinClient {
         address: &bitcoin::Address,
     ) -> Result<Vec<(bitcoin::OutPoint, bitcoin::TxOut)>, Error> {
         let url = format!("{}/address/{}/txs", self.base_url, address);
-        let response = get_with_retry(&self.client, &url, self.timeout).await?;
+        let response = get_with_retry(&self.client, &url, self.timeout)
+            .await?
+            .ok()?;
 
-        let txs: Vec<Transaction> = serde_json::from_str(&response.text().await?)?;
+        let txs: Vec<Transaction> = serde_json::from_str(&response.text())?;
 
         Self::extract_address_utxos(&txs, &address.to_string(), true)
     }
 
     async fn get_tx(&self, txid: bitcoin::Txid) -> Result<bitcoin::Transaction, Error> {
         let url = format!("{}/tx/{txid}/raw", self.base_url);
-        let response = get_with_retry(&self.client, &url, self.timeout).await?;
-        let raw_tx = response.bytes().await?;
+        let response = get_with_retry(&self.client, &url, self.timeout)
+            .await?
+            .ok()?;
+        let raw_tx = response.body;
 
-        Ok(bitcoin::consensus::deserialize(&raw_tx)?)
+        let tx: bitcoin::Transaction = bitcoin::consensus::deserialize(&raw_tx)?;
+        if tx.compute_txid() != txid {
+            return Err(wrong_transaction(&txid));
+        }
+        Ok(tx)
     }
 
     async fn broadcast_tx(&self, signed_tx: &bitcoin::Transaction) -> Result<bitcoin::Txid, Error> {
         let tx_hex = signed_tx.serialize().to_lower_hex_string();
-        let response = self
+        let request = self
             .client
             .post(format!("{}/tx", self.base_url))
             .timeout(self.timeout)
-            .body(tx_hex)
-            .send()
-            .await
-            .map_err(|e| Error::Esplora(e.to_string()))?;
-        let status = response.status();
-        let raw_text = response.text().await?;
+            .body(tx_hex);
+        let response = send(&self.client, request).await?;
+        let (status, raw_text) = (response.status, response.text());
         parse_broadcast_response::<bitcoin::Txid>(status, &raw_text)
     }
 
@@ -271,7 +352,7 @@ pub struct EsploraLiquidClient {
 
 impl EsploraLiquidClient {
     pub fn new(network: LiquidChain, url: &str, timeout: u64) -> Self {
-        Self::with_client(reqwest::Client::new(), network, url, timeout)
+        Self::with_client(default_http_client(), network, url, timeout)
     }
 
     pub fn with_client(
@@ -348,14 +429,18 @@ impl LiquidClient for EsploraLiquidClient {
         address: &elements::Address,
     ) -> Result<Vec<(elements::OutPoint, elements::TxOut)>, Error> {
         let utxos_url = format!("{}/address/{}/utxo", self.base_url, address);
-        let utxos_response = get_with_retry(&self.client, &utxos_url, self.timeout).await?;
-        let utxos: Vec<Utxo> = serde_json::from_str(&utxos_response.text().await?)?;
+        let utxos_response = get_with_retry(&self.client, &utxos_url, self.timeout)
+            .await?
+            .ok()?;
+        let utxos: Vec<Utxo> = serde_json::from_str(&utxos_response.text())?;
         let mut outputs = Vec::new();
 
         for utxo in utxos {
             let raw_tx_url = format!("{}/tx/{}/raw", self.base_url, utxo.txid);
-            let raw_tx_response = get_with_retry(&self.client, &raw_tx_url, self.timeout).await?;
-            let raw_tx = raw_tx_response.bytes().await?;
+            let raw_tx_response = get_with_retry(&self.client, &raw_tx_url, self.timeout)
+                .await?
+                .ok()?;
+            let raw_tx = raw_tx_response.body;
             let tx: elements::Transaction = elements::encode::deserialize(&raw_tx)?;
             if let Some(output) = tx.output.get(utxo.vout as usize) {
                 if output.script_pubkey == address.script_pubkey() {
@@ -372,32 +457,33 @@ impl LiquidClient for EsploraLiquidClient {
 
     async fn get_genesis_hash(&self) -> Result<elements::BlockHash, Error> {
         let url = format!("{}/block-height/0", self.base_url);
-        let response = get_with_retry(&self.client, &url, self.timeout).await?;
-        let text = response.text().await?;
+        let response = get_with_retry(&self.client, &url, self.timeout)
+            .await?
+            .ok()?;
+        let text = response.text();
         Ok(elements::BlockHash::from_str(&text)?)
     }
 
     async fn get_tx(&self, txid: elements::Txid) -> Result<elements::Transaction, Error> {
         let url = format!("{}/tx/{txid}/raw", self.base_url);
-        let response = get_with_retry(&self.client, &url, self.timeout).await?;
-        let raw_tx = response.bytes().await?;
+        let response = get_with_retry(&self.client, &url, self.timeout)
+            .await?
+            .ok()?;
+        let raw_tx = response.body;
 
-        Ok(elements::encode::deserialize(&raw_tx)?)
+        let tx: elements::Transaction = elements::encode::deserialize(&raw_tx)?;
+        if tx.txid() != txid {
+            return Err(wrong_transaction(&txid));
+        }
+        Ok(tx)
     }
 
     async fn broadcast_tx(&self, signed_tx: &elements::Transaction) -> Result<String, Error> {
         let url = format!("{}/tx", self.base_url);
         let tx_hex = signed_tx.serialize().to_lower_hex_string();
-        let response = self
-            .client
-            .post(url)
-            .timeout(self.timeout)
-            .body(tx_hex)
-            .send()
-            .await
-            .map_err(|e| Error::Esplora(e.to_string()))?;
-        let status = response.status();
-        let raw_text = response.text().await?;
+        let request = self.client.post(url).timeout(self.timeout).body(tx_hex);
+        let response = send(&self.client, request).await?;
+        let (status, raw_text) = (response.status, response.text());
         let txid = parse_broadcast_response::<elements::Txid>(status, &raw_text)?;
         Ok(txid.to_string())
     }
@@ -426,6 +512,12 @@ impl LiquidClient for EsploraLiquidClient {
     }
 }
 
+fn wrong_transaction(requested: &impl std::fmt::Display) -> Error {
+    Error::Esplora(format!(
+        "Server returned a different transaction than {requested}"
+    ))
+}
+
 /// `GET /blocks/tip/height`: a bare decimal height.
 async fn fetch_tip_height(
     client: &reqwest::Client,
@@ -434,8 +526,8 @@ async fn fetch_tip_height(
 ) -> Result<u32, Error> {
     let url = format!("{base_url}/blocks/tip/height");
     let response = get_with_retry(client, &url, timeout).await?;
-    let status = response.status();
-    let body = response.text().await?;
+    let status = response.status;
+    let body = response.text();
     if !status.is_success() {
         return Err(Error::Esplora(format!(
             "Tip height request failed ({status}): {}",
@@ -452,8 +544,8 @@ async fn fetch_fee_estimates(
 ) -> Result<BTreeMap<u32, f64>, Error> {
     let url = format!("{base_url}/fee-estimates");
     let response = get_with_retry(client, &url, timeout).await?;
-    let status = response.status();
-    let body = response.text().await?;
+    let status = response.status;
+    let body = response.text();
     if !status.is_success() {
         return Err(Error::Esplora(format!(
             "Fee estimates request failed ({status}): {}",
@@ -495,14 +587,14 @@ async fn fetch_has_tx(
     txid: &str,
 ) -> Result<bool, Error> {
     let response = get_with_retry(client, &format!("{base_url}/tx/{txid}"), timeout).await?;
-    let status = response.status();
+    let status = response.status;
     if status == reqwest::StatusCode::NOT_FOUND {
         return Ok(false);
     }
     if !status.is_success() {
         return Err(Error::Esplora(format!(
             "Transaction lookup failed ({status}): {}",
-            response.text().await?.trim()
+            response.text().trim()
         )));
     }
     Ok(true)
@@ -529,8 +621,8 @@ async fn fetch_address_spends(
 ) -> Result<Vec<AddressSpend>, Error> {
     let url = format!("{base_url}/address/{address}/txs");
     let response = get_with_retry(client, &url, timeout).await?;
-    let status = response.status();
-    let body = response.text().await?;
+    let status = response.status;
+    let body = response.text();
     if !status.is_success() {
         return Err(Error::Esplora(format!(
             "Address history request failed ({status}): {}",
@@ -575,8 +667,8 @@ async fn fetch_output_status(
 ) -> Result<Option<OutputStatus>, Error> {
     let tx_url = format!("{base_url}/tx/{txid}");
     let response = get_with_retry(client, &tx_url, timeout).await?;
-    let http_status = response.status();
-    let body = response.text().await?;
+    let http_status = response.status;
+    let body = response.text();
     if http_status == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -596,8 +688,8 @@ async fn fetch_output_status(
 
     let outspend_url = format!("{base_url}/tx/{txid}/outspend/{vout}");
     let response = get_with_retry(client, &outspend_url, timeout).await?;
-    let http_status = response.status();
-    let body = response.text().await?;
+    let http_status = response.status;
+    let body = response.text();
     if !http_status.is_success() {
         return Err(Error::Esplora(format!(
             "Output spend request failed ({http_status}): {}",
@@ -641,32 +733,27 @@ async fn get_with_retry(
     client: &reqwest::Client,
     url: &str,
     timeout: Duration,
-) -> Result<Response, Error> {
+) -> Result<EsploraResponse, Error> {
     let mut attempt = 0;
     loop {
-        let response = client
-            .get(url)
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|e| Error::Esplora(e.to_string()))?;
+        let response = send(client, client.get(url).timeout(timeout)).await?;
 
-        let level = if response.status() == 200 {
+        let level = if response.status == 200 {
             log::Level::Trace
         } else {
             log::Level::Info
         };
         log::log!(
             level,
-            "{} status_code:{} - body bytes:{:?}",
+            "{} status_code:{} - body bytes:{}",
             url,
-            response.status(),
-            response.content_length(),
+            response.status,
+            response.body.len(),
         );
 
         // 429 Too many requests
         // 503 Service Temporarily Unavailable
-        if response.status() == 429 || response.status() == 503 {
+        if response.status == 429 || response.status == 503 {
             if attempt > 6 {
                 log::warn!("{url} tried 6 times, failing");
                 return Err(Error::Esplora("Too many retries".to_string()));
@@ -916,6 +1003,100 @@ mod tests {
         );
 
         assert_eq!(output_status_from(&odd, &unspent).block_height, None);
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    mod transport {
+        use super::*;
+        use std::io::{Read, Write};
+
+        /// Answers every request with `response` and closes.
+        fn serve(response: impl Into<Vec<u8>>) -> String {
+            let response = response.into();
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { continue };
+                    let _ = stream.read(&mut [0u8; 4096]);
+                    let _ = stream.write_all(&response);
+                }
+            });
+            base
+        }
+
+        fn answer(status: &str, headers: &str, body: &str) -> String {
+            format!(
+                "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        }
+
+        #[macros::async_test]
+        async fn redirects_are_refused_whoever_builds_the_client() {
+            let target = serve(answer("200 OK", "", "100"));
+            let base = serve(answer(
+                "302 Found",
+                &format!("Location: {target}/blocks/tip/height\r\n"),
+                "",
+            ));
+            let network = BitcoinChain::BitcoinRegtest;
+            for client in [
+                EsploraBitcoinClient::new(network, &base, 5),
+                EsploraBitcoinClient::with_client(reqwest::Client::new(), network, &base, 5),
+            ] {
+                let error = client.get_tip_height().await.unwrap_err();
+                assert!(error.message().contains("Redirects"), "{error:?}");
+            }
+            let direct = EsploraBitcoinClient::new(network, &target, 5);
+            assert_eq!(direct.get_tip_height().await.unwrap(), 100);
+        }
+
+        #[macros::async_test]
+        async fn an_oversized_body_is_refused() {
+            let base = serve(format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                ESPLORA_RESPONSE_BODY_LIMIT + 1
+            ));
+            let client = EsploraBitcoinClient::new(BitcoinChain::BitcoinRegtest, &base, 5);
+            let error = client.get_tip_height().await.unwrap_err();
+            assert!(error.message().contains("limit"), "{error:?}");
+        }
+
+        #[macros::async_test]
+        async fn a_failed_read_names_its_status() {
+            let base = serve(answer("500 Internal Server Error", "", "boom"));
+            let client = EsploraLiquidClient::new(LiquidChain::LiquidRegtest, &base, 5);
+            let error = client.get_genesis_hash().await.unwrap_err();
+            assert!(matches!(error, Error::Esplora(_)), "{error:?}");
+            assert!(error.message().contains("500"), "{error:?}");
+        }
+
+        #[macros::async_test]
+        async fn a_transaction_other_than_the_requested_one_is_refused() {
+            let tx = bitcoin::Transaction {
+                version: bitcoin::transaction::Version::TWO,
+                lock_time: bitcoin::absolute::LockTime::ZERO,
+                input: vec![bitcoin::TxIn::default()],
+                output: vec![],
+            };
+            let raw = bitcoin::consensus::serialize(&tx);
+            let mut response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                raw.len()
+            )
+            .into_bytes();
+            response.extend_from_slice(&raw);
+            let base = serve(response);
+            let client = EsploraBitcoinClient::new(BitcoinChain::BitcoinRegtest, &base, 5);
+            assert_eq!(client.get_tx(tx.compute_txid()).await.unwrap(), tx);
+            let requested = bitcoin::Txid::from_str(&"ab".repeat(32)).unwrap();
+            let error = client.get_tx(requested).await.unwrap_err();
+            assert!(
+                error.message().contains("different transaction"),
+                "{error:?}"
+            );
+        }
     }
 
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]

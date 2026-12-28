@@ -59,6 +59,9 @@ pub const KALEIDOSWAP_SIGNET_URL_V2: &str = "https://maker.signet.kaleidoswap.co
 /// Maker JSON can include transaction hex and RGB consignments, so its bound
 /// is intentionally larger than the LNURL bound while remaining finite.
 const MAKER_RESPONSE_BODY_LIMIT: usize = 8 * 1024 * 1024;
+/// The deadline of a maker request, body included, when the caller sets none.
+/// Creating a swap can take the maker longer than a plain read.
+pub const DEFAULT_MAKER_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Header carrying the per-swap taker credential the KaleidoSwap maker issues
 /// as `swapAuth` on a create response.
@@ -1130,7 +1133,7 @@ pub struct BoltzApiClientV2 {
     base_url: String,
     parsed_base_url: reqwest::Url,
     http_client: reqwest::Client,
-    timeout: Option<Duration>,
+    timeout: Duration,
     /// The partner organization this client attributes its swaps to, when one
     /// was configured through [`KaleidoMakerClient`]. `None` for every generic
     /// constructor here — the Boltz-compatible client attributes nothing.
@@ -1174,13 +1177,16 @@ impl BoltzApiClientV2 {
     /// use HTTPS. Plain HTTP is accepted only for a literal loopback host used
     /// by local development and regtest harnesses. URL userinfo is never
     /// accepted because it creates an implicit `Authorization` header.
+    ///
+    /// `timeout` bounds each request, body included; `None` is
+    /// [`DEFAULT_MAKER_TIMEOUT`].
     pub fn new(base_url: String, timeout: Option<Duration>) -> Result<Self, Error> {
         let (base_url, parsed_base_url) = Self::validate_maker_url(base_url)?;
         Ok(Self {
             base_url,
             parsed_base_url,
             http_client: Self::default_http_client(),
-            timeout,
+            timeout: timeout.unwrap_or(DEFAULT_MAKER_TIMEOUT),
             attribution: None,
             last_attribution: Default::default(),
             retained_pair_cards: Default::default(),
@@ -1401,7 +1407,7 @@ impl BoltzApiClientV2 {
             base_url,
             parsed_base_url,
             http_client,
-            timeout,
+            timeout: timeout.unwrap_or(DEFAULT_MAKER_TIMEOUT),
             attribution: None,
             last_attribution: Default::default(),
             retained_pair_cards: Default::default(),
@@ -1544,7 +1550,7 @@ impl BoltzApiClientV2 {
         swap_auth: Option<&str>,
     ) -> Result<MakerResponse, Error> {
         let req_builder = self.http_client.get(&url);
-        let req_builder = self.maybe_add_timeout(req_builder);
+        let req_builder = req_builder.timeout(self.timeout);
         let req_builder = Self::maybe_add_swap_auth(req_builder, swap_auth)?;
         let req_builder = self.maybe_add_api_key(req_builder, &url)?;
         let response = self.send(req_builder).await?;
@@ -1915,7 +1921,7 @@ impl BoltzApiClientV2 {
         let method_str = method.to_string();
         let creates = self.is_swap_creation(&method, &url);
         let req_builder = self.http_client.request(method, &url).json(&data);
-        let req_builder = self.maybe_add_timeout(req_builder);
+        let req_builder = req_builder.timeout(self.timeout);
         let req_builder = Self::maybe_add_swap_auth(req_builder, swap_auth)?;
         let req_builder = self.maybe_add_api_key(req_builder, &url)?;
         match self.send(req_builder).await {
@@ -1931,14 +1937,6 @@ impl BoltzApiClientV2 {
                 log::error!("{method_str} error: {e:#?}");
                 Err(e)
             }
-        }
-    }
-
-    fn maybe_add_timeout(&self, req_builder: RequestBuilder) -> RequestBuilder {
-        if let Some(timeout) = self.timeout {
-            req_builder.timeout(timeout)
-        } else {
-            req_builder
         }
     }
 
@@ -3026,6 +3024,89 @@ fn ensure_plain_btc_response(currency: Currency, rgb: Option<&RgbLock>) -> Resul
     }
 }
 
+/// The payment URI a create response carries for the user's lockup must ask for
+/// exactly what the validated response does. An empty one is absent.
+fn ensure_bip21(
+    swap: &str,
+    bip21: &str,
+    lockup_address: &str,
+    expected_amount: u64,
+    asset_id: Option<&str>,
+) -> Result<(), Error> {
+    if bip21.is_empty() {
+        return Ok(());
+    }
+    let mismatch = |what: &str| {
+        Error::Protocol(format!(
+            "{swap} swap bip21 {what} disagrees with the validated response"
+        ))
+    };
+    let (scheme, rest) = bip21.split_once(':').ok_or_else(|| mismatch("scheme"))?;
+    let liquid_scheme = match scheme.to_ascii_lowercase().as_str() {
+        "bitcoin" => false,
+        "liquidnetwork" | "liquidtestnet" => true,
+        _ => return Err(mismatch("scheme")),
+    };
+    let (address, query) = rest.split_once('?').unwrap_or((rest, ""));
+    if address != lockup_address {
+        return Err(mismatch("address"));
+    }
+    let mut amount_seen = false;
+    let mut asset_seen = false;
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').ok_or_else(|| mismatch("parameter"))?;
+        // A wallet may percent-decode what this check reads literally, so
+        // an encoded key or a value it interprets is refused outright.
+        if key.contains('%') {
+            return Err(mismatch("parameter"));
+        }
+        match key.to_ascii_lowercase().as_str() {
+            "amount" => {
+                let parsed = bitcoin::Amount::from_str_in(value, bitcoin::Denomination::Bitcoin)
+                    .map_err(|_| mismatch("amount"))?;
+                if amount_seen || parsed.to_sat() != expected_amount {
+                    return Err(mismatch("amount"));
+                }
+                amount_seen = true;
+            }
+            "assetid" | "asset" => {
+                // A response without an assetId funds L-BTC, whose asset id
+                // the maker still names on Liquid; it has to be the policy
+                // asset of one of the Liquid networks.
+                let matches = !value.contains('%')
+                    && match asset_id {
+                        Some(asset_id) => value.eq_ignore_ascii_case(asset_id),
+                        None => {
+                            liquid_scheme
+                                && [
+                                    LiquidChain::Liquid,
+                                    LiquidChain::LiquidTestnet,
+                                    LiquidChain::LiquidRegtest,
+                                ]
+                                .iter()
+                                .any(|chain| {
+                                    value.eq_ignore_ascii_case(&chain.bitcoin().to_string())
+                                })
+                        }
+                    };
+                if asset_seen || !matches {
+                    return Err(mismatch("asset"));
+                }
+                asset_seen = true;
+            }
+            "label" | "message" => {}
+            _ => return Err(mismatch("parameter")),
+        }
+    }
+    if !amount_seen {
+        return Err(mismatch("amount"));
+    }
+    if asset_id.is_some() && !asset_seen {
+        return Err(mismatch("asset"));
+    }
+    Ok(())
+}
+
 /// The Lightning network a swap on `chain` settles on: the Bitcoin network of
 /// the chain itself, or the Bitcoin network a Liquid network is pegged to.
 fn expected_invoice_network(chain: Chain) -> bitcoin::Network {
@@ -3349,82 +3430,13 @@ impl CreateSubmarineResponse {
     }
 
     fn validate_bip21(&self) -> Result<(), Error> {
-        if self.bip21.is_empty() {
-            return Ok(());
-        }
-        let mismatch = |what: &str| {
-            Error::Protocol(format!(
-                "Submarine swap bip21 {what} disagrees with the validated response"
-            ))
-        };
-        let (scheme, rest) = self
-            .bip21
-            .split_once(':')
-            .ok_or_else(|| mismatch("scheme"))?;
-        let liquid_scheme = match scheme.to_ascii_lowercase().as_str() {
-            "bitcoin" => false,
-            "liquidnetwork" | "liquidtestnet" => true,
-            _ => return Err(mismatch("scheme")),
-        };
-        let (address, query) = rest.split_once('?').unwrap_or((rest, ""));
-        if address != self.address {
-            return Err(mismatch("address"));
-        }
-        let mut amount_seen = false;
-        let mut asset_seen = false;
-        for pair in query.split('&').filter(|pair| !pair.is_empty()) {
-            let (key, value) = pair.split_once('=').ok_or_else(|| mismatch("parameter"))?;
-            // A wallet may percent-decode what this check reads literally, so
-            // an encoded key or a value it interprets is refused outright.
-            if key.contains('%') {
-                return Err(mismatch("parameter"));
-            }
-            match key.to_ascii_lowercase().as_str() {
-                "amount" => {
-                    let parsed =
-                        bitcoin::Amount::from_str_in(value, bitcoin::Denomination::Bitcoin)
-                            .map_err(|_| mismatch("amount"))?;
-                    if amount_seen || parsed.to_sat() != self.expected_amount {
-                        return Err(mismatch("amount"));
-                    }
-                    amount_seen = true;
-                }
-                "assetid" | "asset" => {
-                    // A response without an assetId funds L-BTC, whose asset id
-                    // the maker still names on Liquid; it has to be the policy
-                    // asset of one of the Liquid networks.
-                    let matches = !value.contains('%')
-                        && match self.asset_id.as_deref() {
-                            Some(asset_id) => value.eq_ignore_ascii_case(asset_id),
-                            None => {
-                                liquid_scheme
-                                    && [
-                                        LiquidChain::Liquid,
-                                        LiquidChain::LiquidTestnet,
-                                        LiquidChain::LiquidRegtest,
-                                    ]
-                                    .iter()
-                                    .any(|chain| {
-                                        value.eq_ignore_ascii_case(&chain.bitcoin().to_string())
-                                    })
-                            }
-                        };
-                    if asset_seen || !matches {
-                        return Err(mismatch("asset"));
-                    }
-                    asset_seen = true;
-                }
-                "label" | "message" => {}
-                _ => return Err(mismatch("parameter")),
-            }
-        }
-        if !amount_seen {
-            return Err(mismatch("amount"));
-        }
-        if self.asset_id.is_some() && !asset_seen {
-            return Err(mismatch("asset"));
-        }
-        Ok(())
+        ensure_bip21(
+            "Submarine",
+            &self.bip21,
+            &self.address,
+            self.expected_amount,
+            self.asset_id.as_deref(),
+        )
     }
 
     /// Ensure submarine swap redeem script uses the preimage hash used in the invoice
@@ -3629,6 +3641,10 @@ pub enum SwapRestoreType {
     Reverse,
     Submarine,
     Chain,
+    /// A type this version does not know. It is listed so that the other
+    /// swaps still restore; it cannot be rebuilt.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4664,6 +4680,9 @@ impl CreateChainResponse {
     /// one pricing off a card the caller never accepted does not. A rate of 1
     /// leaves the previous bounds.
     ///
+    /// A `bip21` on the lockup leg has to ask for exactly that leg's address,
+    /// amount and asset.
+    ///
     /// Call this alongside [`Self::validate`] (or its variants) before
     /// funding the lockup.
     pub fn validate_amounts(
@@ -4714,7 +4733,13 @@ impl CreateChainResponse {
                 }
             }
         }
-        Ok(())
+        ensure_bip21(
+            "Chain",
+            self.lockup_details.bip21.as_deref().unwrap_or_default(),
+            &self.lockup_details.lockup_address,
+            self.lockup_details.amount,
+            self.lockup_details.asset_id.as_deref(),
+        )
     }
 
     /// Validate both create-response legs against their requested currencies
@@ -5537,8 +5562,12 @@ mod tests {
         // On mainnet our lockup may not wait more than fourteen days.
         let main = Chain::Bitcoin(BitcoinChain::Bitcoin);
         let lmain = Chain::Liquid(LiquidChain::Liquid);
-        assert!(ensure_chain_swap_timing(100 + 2016, main, 100, 5000 + 1440, lmain, 5000, 60).is_ok());
-        assert!(ensure_chain_swap_timing(100 + 2017, main, 100, 5000 + 1440, lmain, 5000, 60).is_err());
+        assert!(
+            ensure_chain_swap_timing(100 + 2016, main, 100, 5000 + 1440, lmain, 5000, 60).is_ok()
+        );
+        assert!(
+            ensure_chain_swap_timing(100 + 2017, main, 100, 5000 + 1440, lmain, 5000, 60).is_err()
+        );
     }
 
     /// A currency the SDK has no named accessor for must still survive
@@ -6668,6 +6697,26 @@ mod tests {
         assert!(chain_create_response(61_000, 0)
             .validate_amounts(&chain_create_request(None, Some(0)), None)
             .is_err());
+    }
+
+    #[test]
+    fn a_chain_lockup_bip21_must_agree_with_the_lockup_leg() {
+        let request = chain_create_request(Some(60_000), None);
+        let mut response = chain_create_response(60_000, 59_000);
+        let address = response.lockup_details.lockup_address.clone();
+        let mut check = |bip21: String| {
+            response.lockup_details.bip21 = Some(bip21);
+            response.validate_amounts(&request, None)
+        };
+        check(format!("bitcoin:{address}?amount=0.0006&label=swap")).unwrap();
+        for bad in [
+            format!("bitcoin:{address}?amount=0.006"),
+            "bitcoin:bcrt1qother?amount=0.0006".to_string(),
+            format!("bitcoin:{address}"),
+        ] {
+            let err = check(bad).unwrap_err();
+            assert!(err.to_string().contains("Chain swap bip21"), "{err}");
+        }
     }
 
     /// The leg the maker computes is bounded by the accepted rate card.
@@ -8303,7 +8352,6 @@ mod tests {
     /// serde renders an unknown enum variant in *backticks* — the same way it
     /// renders a field or type name out of the schema — so a body value in an
     /// enum-typed field is not covered by redacting double-quoted runs alone.
-    /// `SwapRestoreResponse::swap_type` makes that reachable on a real response.
     #[test]
     fn a_body_value_serde_reports_in_backticks_is_redacted_too() {
         const CREDENTIAL: &str = "sa_live_9f2c0b7d41e84a6f";
@@ -8312,9 +8360,21 @@ mod tests {
                  "status":"swap.created","createdAt":1,"from":"BTC","to":"BTC"}}"#
         );
 
-        let err =
-            BoltzApiClientV2::json_from_body::<SwapRestoreResponse>(reqwest::StatusCode::OK, body)
-                .expect_err("no variant of SwapRestoreType matches");
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Kind {
+            Reverse,
+            Submarine,
+            Chain,
+        }
+        #[derive(Debug, Deserialize)]
+        struct Entry {
+            #[serde(rename = "type")]
+            _kind: Kind,
+        }
+
+        let err = BoltzApiClientV2::json_from_body::<Entry>(reqwest::StatusCode::OK, body)
+            .expect_err("no variant of Kind matches");
 
         assert_eq!(err.name(), "HTTPResponseBodyInvalid");
         let message = err.message();
@@ -8333,6 +8393,29 @@ mod tests {
             message.contains("expected one of `reverse`, `submarine`, `chain`"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn a_restore_lists_an_entry_of_an_unknown_type() {
+        let entry = |kind: &str| {
+            serde_json::json!({"id": "a", "type": kind, "status": "swap.created",
+                "createdAt": 1, "from": "BTC", "to": "BTC"})
+        };
+        let restored: Vec<SwapRestoreResponse> =
+            serde_json::from_value(serde_json::json!([entry("later"), entry("submarine")]))
+                .unwrap();
+        assert!(matches!(restored[0].swap_type, SwapRestoreType::Unknown));
+        assert!(matches!(restored[1].swap_type, SwapRestoreType::Submarine));
+    }
+
+    #[test]
+    fn maker_requests_have_a_deadline_by_default() {
+        let url = || "http://127.0.0.1:1/v2".to_string();
+        let default = BoltzApiClientV2::new(url(), None).unwrap();
+        assert_eq!(default.timeout, DEFAULT_MAKER_TIMEOUT);
+        let chosen = Duration::from_secs(5);
+        let set = BoltzApiClientV2::new(url(), Some(chosen)).unwrap();
+        assert_eq!(set.timeout, chosen);
     }
 
     /// The two kinds of delimited run, side by side. `{:?}` escapes a quote

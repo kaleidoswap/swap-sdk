@@ -1573,6 +1573,10 @@ impl SwapScriptCommon for BtcSwapScript {
         self.receiver_pubkey
     }
 
+    fn hashlock(&self) -> hash160::Hash {
+        self.hashlock
+    }
+
     /// Compute the Musig partial signature.
     /// This is used to cooperatively settle a Submarine or Chain Swap.
     fn partial_sign(

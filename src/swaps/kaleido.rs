@@ -453,7 +453,8 @@ pub struct KaleidoMakerClientOptions {
     /// The partner's `kld_` key from the partner panel. Public: build it into
     /// the app.
     pub api_key: ApiKey,
-    /// Per-request timeout. `None` leaves it to the HTTP stack.
+    /// Per-request timeout. `None` is
+    /// [`DEFAULT_MAKER_TIMEOUT`](crate::boltz::DEFAULT_MAKER_TIMEOUT).
     pub timeout: Option<Duration>,
 }
 

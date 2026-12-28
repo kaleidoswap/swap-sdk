@@ -2,6 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use bitcoin::hashes::hash160;
 use bitcoin::key::Secp256k1;
 use bitcoin::secp256k1::Keypair;
 use bitcoin::{consensus, Amount, Transaction as BtcTransaction};
@@ -510,6 +511,8 @@ pub trait SwapScriptCommon {
 
     fn receiver_pubkey(&self) -> bitcoin::PublicKey;
 
+    fn hashlock(&self) -> hash160::Hash;
+
     fn partial_sign(
         &self,
         keys: &Keypair,
@@ -697,7 +700,12 @@ impl SwapScript {
         });
         let mrh_amount = match (&script, chain) {
             (SwapScriptImpl::Liquid(script), _) if !script.requires_caller_funded_pset() => {
-                Some(boltz_lockup - estimate_claim_fee(chain, 0.1))
+                let claim_fee = estimate_claim_fee(chain, 0.1);
+                Some(boltz_lockup.checked_sub(claim_fee).ok_or_else(|| {
+                    Error::Protocol(format!(
+                        "Onchain amount {boltz_lockup} is below the claim fee {claim_fee}"
+                    ))
+                })?)
             }
             _ => None,
         };
@@ -757,6 +765,7 @@ impl SwapScript {
 
         // Verify preimage matches invoice payment hash
         verify_submarine_preimage(invoice, &claim_tx_response.preimage)?;
+        self.verify_preimage_opens_script(&claim_tx_response.preimage)?;
 
         self.validate_cooperative_counterparty(&claim_tx_response.public_key)?;
 
@@ -814,6 +823,19 @@ impl SwapScript {
             signature,
             swap_auth: None,
         })
+    }
+
+    /// The invoice comes from the caller: the preimage must open this swap's
+    /// hashlock as well.
+    fn verify_preimage_opens_script(&self, preimage_hex: &str) -> Result<(), Error> {
+        let hashlock = Preimage::from_str(preimage_hex)?.hash160;
+        let expected = self.script.common().hashlock();
+        if hashlock != expected {
+            return Err(Error::Protocol(format!(
+                "Preimage does not open the swap script: {hashlock},{expected}"
+            )));
+        }
+        Ok(())
     }
 
     fn validate_cooperative_counterparty(
@@ -914,6 +936,10 @@ impl SwapScript {
         Ok(())
     }
 
+    /// Checks that `direct_tx`, a payer's direct payment of a reverse swap,
+    /// pays `claim_address` what the swap would have left after its claim, and
+    /// then broadcasts it. A script without such an amount (Bitcoin, or one
+    /// rebuilt with [`SwapScript::from_liquid`]) is refused.
     pub async fn check_direct_transaction(
         &self,
         chain_client: &ChainClient,
@@ -930,17 +956,17 @@ impl SwapScript {
                 "Magic routing is L-BTC-only and is disabled for L-USDT".to_string(),
             ));
         }
-        chain_client.try_broadcast_tx(direct_tx).await?;
-        if let Some(mrh_amount) = self.mrh_amount {
-            return SwapScript::check_direct_transaction_inner(
-                mrh_amount,
-                network,
-                direct_tx,
-                claim_address,
-                options,
-            );
-        }
-        Ok(())
+        let mrh_amount = self.mrh_amount.ok_or_else(|| {
+            Error::Protocol("This swap has no amount to check a direct payment against".to_string())
+        })?;
+        SwapScript::check_direct_transaction_inner(
+            mrh_amount,
+            network,
+            direct_tx,
+            claim_address,
+            options,
+        )?;
+        chain_client.try_broadcast_tx(direct_tx).await
     }
 
     pub async fn parse_lockup_transaction(
@@ -2022,6 +2048,63 @@ mod tests {
         );
 
         assert!(result.is_ok());
+    }
+
+    fn liquid_script(hashlock: hash160::Hash) -> LiquidSwapScript {
+        let secp = Secp256k1::new();
+        let keys = Keypair::new(&secp, &mut bitcoin::key::rand::thread_rng());
+        LiquidSwapScript {
+            swap_type: SwapType::Submarine,
+            side: None,
+            funding_addrs: None,
+            hashlock,
+            receiver_pubkey: bitcoin::PublicKey::new(keys.public_key()),
+            locktime: elements::LockTime::from_height(200).unwrap(),
+            sender_pubkey: bitcoin::PublicKey::new(keys.public_key()),
+            blinding_key: None,
+            asset_context: None,
+            expected_amount: 100_000,
+        }
+    }
+
+    #[test]
+    fn a_submarine_preimage_must_open_the_swap_script() {
+        let preimage = Preimage::random();
+        let hex = preimage.to_string().unwrap();
+        let opens = SwapScript::from_liquid(liquid_script(preimage.hash160));
+        assert!(opens.verify_preimage_opens_script(&hex).is_ok());
+        let other = SwapScript::from_liquid(liquid_script(Preimage::random().hash160));
+        assert!(other
+            .verify_preimage_opens_script(&hex)
+            .unwrap_err()
+            .to_string()
+            .contains("does not open the swap script"));
+    }
+
+    /// Neither a payment that cannot be checked nor one that pays too little is
+    /// broadcast: with no Liquid client, a broadcast would fail differently.
+    #[tokio::test]
+    async fn a_direct_payment_is_checked_before_it_is_broadcast() {
+        let address = generate_regtest_address();
+        let tx = create_liquid_tx_explicit(&address, 50_000);
+        let script = SwapScriptImpl::liquid(liquid_script(Preimage::random().hash160));
+        for (mrh_amount, expected) in [
+            (None, "no amount to check"),
+            (Some(Amount::from_sat(100_000)), "less than expected"),
+            (Some(Amount::from_sat(50_000)), "Expected Liquid client"),
+        ] {
+            let error = SwapScript::new(script.clone(), None, mrh_amount)
+                .check_direct_transaction(
+                    &ChainClient::new(),
+                    Network::Regtest,
+                    &tx,
+                    &address,
+                    DirectTxOptions::new(),
+                )
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     fn signed_test_invoice(payment_hash: sha256::Hash) -> String {

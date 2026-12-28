@@ -30,11 +30,11 @@ fn checked_body_len(
 }
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-pub(crate) async fn reqwest_text(
+pub(crate) async fn reqwest_bytes(
     mut response: reqwest::Response,
     limit: usize,
     label: &str,
-) -> Result<String, Error> {
+) -> Result<Vec<u8>, Error> {
     let content_length = response.content_length();
     ensure_content_length(content_length, limit, label)?;
 
@@ -46,6 +46,30 @@ pub(crate) async fn reqwest_text(
         checked_body_len(body.len(), chunk.len(), limit, label)?;
         body.extend_from_slice(&chunk);
     }
+    Ok(body)
+}
+
+/// In the browser reqwest reads the body whole, so a response that declares no
+/// length is measured only once read.
+#[cfg(all(feature = "esplora", target_arch = "wasm32", target_os = "unknown"))]
+pub(crate) async fn reqwest_bytes(
+    response: reqwest::Response,
+    limit: usize,
+    label: &str,
+) -> Result<Vec<u8>, Error> {
+    ensure_content_length(response.content_length(), limit, label)?;
+    let body = response.bytes().await?;
+    checked_body_len(0, body.len(), limit, label)?;
+    Ok(body.to_vec())
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub(crate) async fn reqwest_text(
+    response: reqwest::Response,
+    limit: usize,
+    label: &str,
+) -> Result<String, Error> {
+    let body = reqwest_bytes(response, limit, label).await?;
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 

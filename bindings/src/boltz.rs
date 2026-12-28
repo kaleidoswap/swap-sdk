@@ -1390,6 +1390,7 @@ pub enum SwapRestoreType {
     Reverse,
     Submarine,
     Chain,
+    Unknown,
 }
 
 #[uniffi::remote(Record)]
