@@ -58,6 +58,10 @@ name = "simple_reverse"
 path = "examples/simple/reverse.rs"
 
 [[example]]
+name = "simple_resume"
+path = "examples/simple/resume.rs"
+
+[[example]]
 name = "advanced_submarine"
 path = "examples/advanced/submarine.rs"
 

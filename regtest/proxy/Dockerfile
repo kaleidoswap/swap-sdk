@@ -14,4 +14,4 @@ COPY ssl_proxy.py .
 
 EXPOSE 51234
 
-CMD ["gunicorn", "--bind", "0.0.0.0:51234", "--workers", "2", "ssl_proxy:app"]
+CMD ["gunicorn", "--bind", "127.0.0.1:51234", "--workers", "2", "ssl_proxy:app"]

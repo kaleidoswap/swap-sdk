@@ -1121,6 +1121,11 @@ pub struct SubmarineFees {
     /// includes it; this is the line to show.
     #[uniffi(default = None)]
     pub partner_percentage: Option<f64>,
+    /// What the maker charges in place of `partner_percentage` when this swap
+    /// pays the invoice of a reverse swap created on the same maker with the
+    /// same key. `None` when the maker publishes no such rate.
+    #[uniffi(default = None)]
+    pub hop_partner_percentage: Option<f64>,
 }
 
 #[uniffi::remote(Record)]

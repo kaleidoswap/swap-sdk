@@ -39,12 +39,34 @@ env:
   RUST_VERSION: "1.100.0"
 
 jobs:
+  # Android needs no Apple toolchain, so it stays off the macOS runners.
+  android:
+    name: Build Android bindings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the Android archive and generate the turbo module
+        uses: ./.github/actions/react-native-build
+        with:
+          platform: android
+          node-version: ${{ env.NODE_VERSION }}
+          rust-toolchain: ${{ env.RUST_VERSION }}
+
   build:
     name: Build iOS and Android bindings
-    # macOS: the iOS half needs Xcode, and running both halves on one runner
-    # keeps the generated C++/TypeScript consistent between them — `ubrn`
-    # regenerates it per platform build.
-    runs-on: macos-latest
+    needs: android
+    # macOS: the iOS half needs Xcode. `ubrn` regenerates the C++/TypeScript
+    # glue on each platform build, so this half refuses any generated file that
+    # differs from the Android half's copy before it assembles the package.
+    #
+    # A pull request builds on the Intel image: jobs for the arm64 macOS
+    # runners are regularly cancelled for lack of capacity before they start,
+    # and all three iOS targets cross-compile from either host. Pushes to
+    # trunk and manual runs use the arm64 image, as the release build does.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -52,9 +74,10 @@ jobs:
 
       # The same steps the release build runs, so a green check here means the
       # release job will get the same archives.
-      - name: Build the native archives and generate the turbo module
+      - name: Build the iOS archive, check it against Android and assemble the module
         uses: ./.github/actions/react-native-build
         with:
+          platform: ios
           node-version: ${{ env.NODE_VERSION }}
           rust-toolchain: ${{ env.RUST_VERSION }}
 

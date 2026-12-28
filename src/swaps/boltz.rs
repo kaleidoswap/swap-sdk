@@ -290,6 +290,13 @@ pub struct SubmarineFees {
     /// is every anonymous caller.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partner_percentage: Option<f64>,
+    /// What the maker charges in place of `partner_percentage` when this swap
+    /// pays the invoice of a reverse swap created on the same maker with the
+    /// same key: the partner fee is charged once for the two. The swap then
+    /// costs `percentage - partner_percentage + hop_partner_percentage`. `None`
+    /// when the maker publishes no such rate, and both swaps charge the fee.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hop_partner_percentage: Option<f64>,
 }
 
 impl SubmarineFees {
@@ -7044,10 +7051,23 @@ mod tests {
         let fees: SubmarineFees =
             serde_json::from_str(r#"{"percentage":0.5,"minerFees":150}"#).unwrap();
         assert_eq!(fees.partner_percentage, None);
+        assert_eq!(fees.hop_partner_percentage, None);
         assert_eq!(fees.partner(50_000), 0);
-        assert!(!serde_json::to_string(&fees)
-            .unwrap()
-            .contains("partnerPercentage"));
+        assert_eq!(
+            serde_json::to_value(&fees).unwrap(),
+            serde_json::json!({"percentage": 0.5, "minerFees": 150})
+        );
+        // The rate of a swap that pays another swap survives the round trip,
+        // zero included.
+        let card = serde_json::json!({
+            "percentage": 0.6,
+            "minerFees": 150,
+            "partnerPercentage": 0.1,
+            "hopPartnerPercentage": 0.0,
+        });
+        let fees: SubmarineFees = serde_json::from_value(card.clone()).unwrap();
+        assert_eq!(fees.hop_partner_percentage, Some(0.0));
+        assert_eq!(serde_json::to_value(&fees).unwrap(), card);
     }
 
     #[test]

@@ -1,3 +1,5 @@
+# Not checked by CI: run `nix build` after changing this file or flake.lock.
+# Releases use the wasm-pack version pinned in CI, not the one in this shell.
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -41,28 +43,27 @@
             ;
           };
 
-          nativeBuildInputs = with pkgs; [ 
-            rustToolchain 
-          ]; # required only at build time
-          
-          buildInputs = with pkgs; [ 
-          ] ++ lib.optionals pkgs.stdenv.isDarwin [
-            # Additional darwin dependencies if needed
-            pkgs.darwin.apple_sdk.frameworks.Security
-            pkgs.darwin.apple_sdk.frameworks.SystemConfiguration
-          ]; # also required at runtime
+          # The build scripts of these dev-dependencies download binaries, which
+          # the sandbox does not allow; the dev shell provides them instead.
+          skipDownloads = {
+            BITCOIND_SKIP_DOWNLOAD = true;
+            ELEMENTSD_SKIP_DOWNLOAD = true;
+          };
 
-          commonArgs = {
-            inherit src buildInputs nativeBuildInputs;
-            pname = "boltz-client";
-            version = "0.3.0";
+          commonArgs = skipDownloads // {
+            inherit src;
+            # Name and version come from Cargo.toml, so releases need no edit here.
+            inherit (craneLib.crateNameFromCargoToml { cargoToml = ./Cargo.toml; }) pname version;
+            strictDeps = true;
           };
 
           cargoArtifacts = craneLib.buildDepsOnly commonArgs;
           
           bin = craneLib.buildPackage (commonArgs // {
             inherit cargoArtifacts;
-            cargoTestExtraArgs = "--lib"; # only unit testing, integration testing has more requirements
+            # Only unit testing, integration testing has more requirements. The
+            # skipped test queries public servers, which the sandbox blocks.
+            cargoTestExtraArgs = "--lib -- --skip network::esplora::tests::test_esplora_default_clients";
           });
 
         in
@@ -72,25 +73,31 @@
             default = bin;
           };
 
-          devShells.default = pkgs.mkShell {
+          devShells.default = pkgs.mkShell (skipDownloads // {
             inputsFrom = [ bin ];
 
-            buildInputs = with pkgs; [
+            packages = with pkgs; [
               # Additional development tools
               cargo-watch
               cargo-edit
+
+              # WASM / TypeScript package (`make wasm-pack-build`)
+              wasm-pack
+              binaryen
+              nodejs
             ];
+
+            # secp256k1-sys and ring compile C to wasm, which the default
+            # compiler wrapper does not support.
+            CC_wasm32_unknown_unknown = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
+            AR_wasm32_unknown_unknown = "${pkgs.llvmPackages.bintools-unwrapped}/bin/llvm-ar";
 
             # Environment variables for development
             RUST_LOG = "debug";
 
-            BITCOIND_SKIP_DOWNLOAD = true;
-            ELEMENTSD_SKIP_DOWNLOAD = true;
-
             BITCOIND_EXEC = "${pkgs.bitcoind}/bin/bitcoind";
             ELEMENTSD_EXEC = "${pkgs.elementsd}/bin/elementsd";
-
-          };
+          });
         }
       );
-} 
+}
