@@ -23,6 +23,11 @@ All notable changes to this project will be documented in this file.
   archives with `yauzl` 3.4.0 instead of `extract-zip` 2.0.1. It writes only
   regular files and directories, and fails the install on a symlink entry or
   one whose path leaves the package directory.
+- The regtest test relay (`regtest/proxy`) listens on loopback, relays only to
+  the regtest bitcoind, elementsd and LND, answers only pages served from the
+  local machine, and no longer logs request headers or bodies. Its
+  dependencies move to Flask 3.1.3, flask-cors 6.0.5, requests 2.34.2,
+  gunicorn 27.0.1 and Werkzeug 3.1.9.
 
 ### Changed — documentation
 
