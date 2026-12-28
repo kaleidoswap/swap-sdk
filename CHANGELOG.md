@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.20.0]
+
+### BREAKING — swap clients, stores and recovery
+
+- Maker constructors now return errors for invalid endpoints. They require
+  HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
+  Reconnects use capped, jittered backoff.
+- Custom swap stores must implement atomic create-if-absent. Restoration
+  checks the configured maker and network. Recovery proofs now use the v2
+  transcript with the canonical maker API base and require a compatible maker.
+- Finalizing a prepared Liquid claim is asynchronous and rechecks the chain
+  before consuming the prepared claim.
+- `SwapFlows::sign_claim` takes a `ClaimAttempt` instead of a fee rate.
+- `SwapFlows` requires `lockup_outputs`, and `AddressSpend` lists the outputs
+  a transaction spends.
+- `SwapRestoreType::Unknown` takes a swap type this version does not know, so
+  one such entry no longer fails the whole restore. A `match` on the enum needs
+  the new arm.
+- Esplora clients follow no redirect, read at most 32 MiB of a response, report
+  a failed read with its HTTP status, and check that a transaction is the one
+  they asked for. An Esplora URL that redirects must be replaced by its target.
+
 ### Added
 
 - `regtest/nodes.sh` starts a Bitcoin and a Liquid regtest node, each with
@@ -15,7 +37,6 @@ All notable changes to this project will be documented in this file.
   `partner_percentage` when the swap pays the invoice of a reverse swap created
   on the same maker with the same key. `None` when the maker publishes no such
   rate. Rust code that builds `SubmarineFees` as a literal must set the field.
-
 - `validate_submarine_refund_timeout` / `validateSubmarineRefundTimeout`
   (Rust `CreateSubmarineResponse::validate_refund_timeout`): the refund-timeout
   check `KaleidoSwap::start` already runs, for callers of the low-level API.
@@ -35,7 +56,8 @@ All notable changes to this project will be documented in this file.
   `serde_derive` 1.0.230, `pin-project-lite` 0.2.19 and `chacha20` 0.10.2,
   replacing yanked releases in `Cargo.lock`.
 - `examples/rgb-regtest` builds again: its reverse create sets the
-  `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0.
+  `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0. Its
+  `Cargo.lock` records the SDK at 0.20.0.
 - High level: a submarine swap the maker reports as paid or claimed is
   `Settled` only once a transaction spends its lockup. While nothing does,
   it stays `Claiming`, and is refunded once the refund timelock matures. A
@@ -57,7 +79,6 @@ All notable changes to this project will be documented in this file.
   preimage first leaves the device, which the record now notes right before
   it happens. From then on the claim is tried until something spends the
   lockup. A saved claim that was never sent is not sent within the margin.
-- `SwapFlows::sign_claim` takes a `ClaimAttempt` instead of a fee rate.
 - High level: every deposit at a submarine swap's lockup address can be
   refunded (#206). A swap is `Refunded` only once nothing refundable is left
   there. On a swap that already ended, `Settled` too, `refund` takes back
@@ -80,8 +101,6 @@ All notable changes to this project will be documented in this file.
   also when the maker reports a refund.
 - High level: the higher fee limit of a claim under way applies once the
   preimage may have left, not to a claim that was only saved.
-- `SwapFlows` requires `lockup_outputs`, and `AddressSpend` lists the outputs
-  a transaction spends.
 - Liquid: a refund of a non-policy asset such as L-USDT returns the amount
   its lockup actually holds, as BTC and L-BTC refunds already do. Refund
   selection, `PreparedLiquidSpend::new` and `prepare_liquid_refund` no
@@ -90,22 +109,11 @@ All notable changes to this project will be documented in this file.
   require the exact amount (#205). Among several outputs at the lockup
   address, a Liquid refund takes the one of the quoted amount, and without
   one the largest, instead of the first.
-- Maker constructors now return errors for invalid endpoints. They require
-  HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
-  Reconnects use capped, jittered backoff.
 - Swap creation uses the pair terms retained by that client. A `pairHash`
   fixes the rate, percentages and assets; limits and miner fees follow the
   client's latest read of the pair. The client keeps the 256 most recently
   served cards of each route. Lightning send quotes are checked against the
   requested invoice and amount.
-- Finalizing a prepared Liquid claim is asynchronous and rechecks the chain
-  before consuming the prepared claim.
-- Custom swap stores must implement atomic create-if-absent. Restoration
-  checks the configured maker and network. Recovery proofs now use the v2
-  transcript with the canonical maker API base and require a compatible maker.
-- Esplora clients follow no redirect, read at most 32 MiB of a response, report
-  a failed read with its HTTP status, and check that a transaction is the one
-  they asked for. An Esplora URL that redirects must be replaced by its target.
 - Maker requests have a deadline of 60 seconds when the caller sets none
   (`boltz::DEFAULT_MAKER_TIMEOUT`).
 - `CreateChainResponse::validate_amounts` checks the lockup leg's `bip21`, as
@@ -117,9 +125,6 @@ All notable changes to this project will be documented in this file.
 - `SwapScript::reverse_from_swap_resp` returns an error, instead of panicking,
   when the on-chain amount is below the claim fee.
 - LNURL-pay refuses an invoice that has expired.
-- `SwapRestoreType::Unknown` takes a swap type this version does not know, so
-  one such entry no longer fails the whole restore. A `match` on the enum needs
-  the new arm.
 - LNURL and maker HTTP responses are read incrementally with protocol-specific
   size limits on native and browser targets.
 - `kaleidoswap-react-native`: the postinstall script unpacks the native
