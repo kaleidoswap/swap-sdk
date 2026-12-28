@@ -160,6 +160,8 @@ All notable changes to this project will be documented in this file.
   React Native Android libraries are built on Linux; the iOS build refuses
   any generated source that differs from the Android build's copy. The
   published file names and platform tags are unchanged.
+- `nix build` works again, with updated flake inputs, which no longer cover
+  Intel Macs. The dev shell provides `wasm-pack` and a wasm-capable compiler.
 
 ### Changed — React Native
 
