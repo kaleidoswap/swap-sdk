@@ -926,7 +926,7 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapclient_recover_swap_auth() != 28166:
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_recover_swap_auth() != 35985:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -18609,6 +18609,8 @@ class SwapClientProtocol(typing.Protocol):
     def recover_swap_auth(self, swap_id: "str", keys: "KeyPair"):
         """
         Recover a swap credential using the wallet's restored taker key.
+        Waits out the maker's rate limit for up to a minute, so several
+        recoveries in a row take a while.
         """
 
         raise NotImplementedError
@@ -19530,6 +19532,8 @@ class SwapClient:
     async def recover_swap_auth(self, swap_id: "str", keys: "KeyPair") -> "str":
         """
         Recover a swap credential using the wallet's restored taker key.
+        Waits out the maker's rate limit for up to a minute, so several
+        recoveries in a row take a while.
         """
 
         _UniffiConverterString.check_lower(swap_id)

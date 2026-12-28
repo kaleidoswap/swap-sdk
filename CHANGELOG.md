@@ -23,6 +23,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- High level: an L-BTC to Lightning quote takes the service fee on the amount
+  deposited, as the maker does, instead of on the invoice. The quoted amount
+  is a few sats higher, and the swap no longer stops with `LOCKUP_MISMATCH`.
+- `recover_swap_auth` / `recoverSwapAuth` waits when the maker answers `429`
+  and sends the same request again, for up to a minute per call.
 - `validate_chain_timeout_headroom` / `validateChainTimeoutHeadroom` also
   refuse, on mainnet, a lockup whose refund timeout lies more than fourteen
   days ahead.

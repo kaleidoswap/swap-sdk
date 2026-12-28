@@ -607,6 +607,8 @@ impl SwapClient {
     }
 
     /// Recover a swap credential using the wallet's restored taker key.
+    /// Waits out the maker's rate limit for up to a minute, so several
+    /// recoveries in a row take a while.
     #[uniffi::method]
     pub async fn recover_swap_auth(
         &self,

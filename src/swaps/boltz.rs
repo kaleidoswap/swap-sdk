@@ -2697,23 +2697,56 @@ impl BoltzApiClientV2 {
     /// Recover the existing credential after restoring a swap from the wallet seed.
     /// `keys` must be a taker refund key (submarine/chain) or claim key (reverse/chain).
     /// This signs a domain-separated recovery challenge, never an arbitrary digest.
+    ///
+    /// Makers limit how often credentials are recovered. A `429` is waited out
+    /// and the same request sent again, for up to a minute in total, so several
+    /// recoveries in a row take a while; past that the `429` is returned.
     pub async fn recover_swap_auth(
         &self,
         swap_id: &str,
         keys: &secp256k1::Keypair,
     ) -> Result<String, Error> {
         validate_recovery_swap_id(swap_id)?;
+        let mut wait_budget = RECOVERY_WAIT_BUDGET;
         let challenge: SwapAuthRecoveryChallenge = self
-            .post_json(&format!("swap/{swap_id}/auth/challenge"), json!({}))
+            .post_recovery(
+                &format!("swap/{swap_id}/auth/challenge"),
+                &json!({}),
+                &mut wait_budget,
+            )
             .await?;
         let signature = sign_auth_recovery_challenge(&self.base_url, swap_id, &challenge, keys)?;
         let response: SwapAuthRecoveryResponse = self
-            .post_json(
+            .post_recovery(
                 &format!("swap/{swap_id}/auth/recover"),
-                json!({ "challenge": challenge.challenge, "signature": signature }),
+                &json!({ "challenge": challenge.challenge, "signature": signature }),
+                &mut wait_budget,
             )
             .await?;
         Ok(response.swap_auth)
+    }
+
+    /// POST a recovery request, sending the same body again after a `429`: a
+    /// rate-limited proof is still unused, and a new challenge would spend the
+    /// allowance the proof needs.
+    async fn post_recovery<T: DeserializeOwned>(
+        &self,
+        end_point: &str,
+        body: &Value,
+        wait_budget: &mut Duration,
+    ) -> Result<T, Error> {
+        loop {
+            let response = self.post_response(end_point, body, None).await?;
+            if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
+                return Self::parse_json_response(response);
+            }
+            let wait = recovery_retry_after(response.headers());
+            let Some(left) = wait_budget.checked_sub(wait) else {
+                return Self::parse_json_response(response);
+            };
+            *wait_budget = left;
+            crate::util::sleep(wait).await;
+        }
     }
 
     /// Restore swaps from an xpub.
@@ -2768,6 +2801,19 @@ const AUTH_RECOVERY_DOMAIN: &[u8] = b"kaleidoswap/swap-auth-recovery/v2\0";
 struct SwapAuthRecoveryChallenge {
     challenge: String,
     expires_at: i64,
+}
+
+/// The longest one credential recovery waits on rate limits, well inside the
+/// lifetime of a challenge.
+const RECOVERY_WAIT_BUDGET: Duration = Duration::from_secs(60);
+
+/// How long a `429` asks to wait. A browser may hide the header.
+fn recovery_retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
+    let secs = headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok()?.trim().parse::<u64>().ok())
+        .unwrap_or(10);
+    Duration::from_secs(secs.max(1))
 }
 
 #[derive(Deserialize)]
@@ -7384,6 +7430,129 @@ mod tests {
             String::from_utf8_lossy(&raw).into_owned()
         });
         (base_url, handle)
+    }
+
+    /// Answers one request per response, each on its own connection, and
+    /// returns what was sent.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    fn answer_in_turn(
+        responses: Vec<(&'static str, &'static str, String)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}/v2", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            responses
+                .into_iter()
+                .map(|(status, headers, body)| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut raw = Vec::new();
+                    let mut buf = [0u8; 1024];
+                    loop {
+                        let read = stream.read(&mut buf).unwrap();
+                        raw.extend_from_slice(&buf[..read]);
+                        let text = String::from_utf8_lossy(&raw).to_lowercase();
+                        let Some((head, sent)) = text.split_once("\r\n\r\n") else {
+                            assert!(read > 0, "the request ended early");
+                            continue;
+                        };
+                        let length: usize = head
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok())
+                            .unwrap_or(0);
+                        if read == 0 || sent.len() >= length {
+                            break;
+                        }
+                    }
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\n{headers}Connection: close\r\n\
+                         Content-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                    String::from_utf8_lossy(&raw).into_owned()
+                })
+                .collect()
+        });
+        (base_url, handle)
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    fn recovery_fixture() -> (&'static str, secp256k1::Keypair, String) {
+        let mut bytes = [0x11u8; 72];
+        let expires_at = 1_800_000_300i64;
+        bytes[..8].copy_from_slice(&expires_at.to_be_bytes());
+        let challenge = json!({ "challenge": hex::encode(bytes), "expiresAt": expires_at });
+        let keys =
+            secp256k1::Keypair::from_seckey_slice(&secp256k1::Secp256k1::new(), &[7; 32]).unwrap();
+        ("01ARZ3NDEKTSV4RRFFQ69G5FAV", keys, challenge.to_string())
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    #[tokio::test]
+    async fn a_rate_limited_recovery_sends_the_same_proof_again() {
+        let (id, keys, challenge) = recovery_fixture();
+        let limited = || {
+            (
+                "429 Too Many Requests",
+                "Retry-After: 1\r\n",
+                "{}".to_string(),
+            )
+        };
+        let (base_url, maker) = answer_in_turn(vec![
+            limited(),
+            ("200 OK", "", challenge),
+            limited(),
+            ("200 OK", "", json!({ "swapAuth": "c0ffee" }).to_string()),
+        ]);
+        let client = BoltzApiClientV2::new(base_url, None).unwrap();
+        assert_eq!(client.recover_swap_auth(id, &keys).await.unwrap(), "c0ffee");
+
+        let sent = maker.join().unwrap();
+        let body = |i: usize| sent[i].split_once("\r\n\r\n").unwrap().1.to_string();
+        assert!(sent[0].contains("/auth/challenge") && sent[1].contains("/auth/challenge"));
+        assert!(sent[2].contains("/auth/recover") && sent[3].contains("/auth/recover"));
+        assert_eq!(body(2), body(3));
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    #[tokio::test]
+    async fn a_recovery_does_not_wait_past_its_budget_or_retry_a_refusal() {
+        let (id, keys, challenge) = recovery_fixture();
+        for (status, headers, code) in [
+            ("429 Too Many Requests", "Retry-After: 61\r\n", 429),
+            ("401 Unauthorized", "", 401),
+        ] {
+            let (base_url, maker) = answer_in_turn(vec![
+                ("200 OK", "", challenge.clone()),
+                (status, headers, "{}".to_string()),
+            ]);
+            let client = BoltzApiClientV2::new(base_url, None).unwrap();
+            let error = client.recover_swap_auth(id, &keys).await.unwrap_err();
+            assert!(
+                matches!(&error, Error::HTTPStatusNotSuccess(s, _) if s.as_u16() == code),
+                "{error:?}"
+            );
+            assert_eq!(maker.join().unwrap().len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_429_without_a_readable_wait_is_ten_seconds() {
+        use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+        let wait = |value: Option<&'static str>| {
+            let mut headers = HeaderMap::new();
+            if let Some(value) = value {
+                headers.insert(RETRY_AFTER, HeaderValue::from_static(value));
+            }
+            recovery_retry_after(&headers).as_secs()
+        };
+        assert_eq!(wait(None), 10);
+        assert_eq!(wait(Some("Wed, 21 Oct 2026 07:28:00 GMT")), 10);
+        assert_eq!(wait(Some("4")), 4);
+        assert_eq!(wait(Some("0")), 1);
     }
 
     /// The credential must survive the trip from `accept_quote` to the wire.

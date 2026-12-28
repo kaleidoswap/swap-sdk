@@ -1599,6 +1599,8 @@ impl BoltzClient {
     // ---- Recovery ----------------------------------------------------------
 
     /// Recover a credential by signing with the restored per-swap taker key.
+    /// Waits out the maker's rate limit for up to a minute, so several
+    /// recoveries in a row take a while.
     #[wasm_bindgen(js_name = recoverSwapAuth)]
     pub async fn recover_swap_auth(
         &self,

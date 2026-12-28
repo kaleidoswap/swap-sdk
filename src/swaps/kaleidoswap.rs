@@ -2188,6 +2188,18 @@ fn split_service_fee(amount: u64, percent: f64, partner_percent: Option<f64>) ->
     (own, partner)
 }
 
+/// The smallest deposit that pays out `target` after `miner` and a service fee
+/// of `floor(percent × deposit)`. A maker that floors the partner fee apart
+/// from its own may ask for one unit less, never for more.
+fn deposit_covering(target: u64, miner: u64, percent: f64) -> u64 {
+    let needed = target as u128 + miner as u128;
+    let divisor = 1_000_000u128
+        .saturating_sub((percent * 10_000.0).round() as u128)
+        .max(1);
+    let deposit = needed.saturating_sub(1) * 1_000_000 / divisor + 1;
+    u64::try_from(deposit).unwrap_or(u64::MAX)
+}
+
 fn miner_fee_total(fees: &PairMinerFees) -> u64 {
     fees.lockup + fees.claim
 }
@@ -3914,9 +3926,17 @@ impl KaleidoSwap {
             return Ok(QuoteAnswer::Refusal(refusal));
         }
         let miner = card.fees.miner_fees;
-        let (own_fee, partner_fee) =
-            split_service_fee(to_amount, percent, card.fees.partner_percentage);
-        let from_amount = to_amount + own_fee + partner_fee + miner;
+        let (from_amount, own_fee, partner_fee) = if from == Asset::BtcLiquid {
+            // The maker charges a Liquid deposit on the amount locked.
+            let from_amount = deposit_covering(to_amount, miner, percent);
+            let fee = from_amount - to_amount - miner;
+            let partner = partner_fee_part(fee, from_amount, card.fees.partner_percentage);
+            (from_amount, fee - partner, partner)
+        } else {
+            let (own, partner) =
+                split_service_fee(to_amount, percent, card.fees.partner_percentage);
+            (to_amount + own + partner + miner, own, partner)
+        };
         let limits = Limits {
             min: card.limits.minimal,
             max: card.limits.maximal,
@@ -5407,6 +5427,50 @@ mod tests {
         assert_eq!(
             serde_json::to_value(SwapErrorCode::InvoiceExpired).unwrap(),
             "INVOICE_EXPIRED"
+        );
+    }
+
+    #[test]
+    fn a_liquid_deposit_is_the_smallest_one_that_covers_the_invoice() {
+        // Amounts a KaleidoSwap maker asked for at 0.35 % and 500 sat.
+        for (invoice, deposit) in [
+            (50_000, 50_677),
+            (60_000, 60_712),
+            (60_001, 60_713),
+            (75_123, 75_888),
+            (100_000, 100_852),
+        ] {
+            assert_eq!(deposit_covering(invoice, 500, 0.35), deposit);
+        }
+        let net = |deposit: u64, rate: u64| deposit - deposit * rate / 1_000_000;
+        for (percent, rate) in [
+            (0.0, 0),
+            (0.1, 1_000),
+            (0.35, 3_500),
+            (0.9, 9_000),
+            (50.0, 500_000),
+        ] {
+            for target in 1_000..3_000 {
+                let deposit = deposit_covering(target, 150, percent);
+                assert!(net(deposit, rate) >= target + 150, "{percent} {target}");
+                assert!(net(deposit - 1, rate) < target + 150, "{percent} {target}");
+            }
+        }
+        assert_eq!(deposit_covering(u64::MAX, 500, 99.0), u64::MAX);
+    }
+
+    #[macros::async_test_all]
+    async fn a_liquid_submarine_is_priced_on_the_deposit() {
+        let h = harness();
+        let mut request = submarine_request(&fresh_invoice());
+        request.pay = Asset::BtcLiquid;
+        let q = h.kaleido.quote(request).await.unwrap().quote().unwrap();
+        assert_eq!(q.to_amount, 50_000);
+        // 0.1 % of 50 200, where the invoice alone gives 50.
+        assert_eq!(q.from_amount, 50_200);
+        assert_eq!(
+            q.from_amount - q.to_amount,
+            q.fees.maker + q.fees.partner + q.fees.miner
         );
     }
 

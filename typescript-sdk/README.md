@@ -1152,3 +1152,7 @@ await client.acceptQuote(restored.id, quote.amount, swapAuth);
 Use the refund key for submarine swaps, the claim key for reverse swaps, or
 either taker key for chain swaps. This requires maker's signed recovery
 endpoints; upstream Boltz does not implement them and needs no `swapAuth`.
+
+Makers limit how often credentials are recovered. `recoverSwapAuth` waits out a
+`429` for up to a minute, so recover several swaps one after the other and
+expect about twenty seconds for each after the first.
