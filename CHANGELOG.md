@@ -11,6 +11,15 @@ All notable changes to this project will be documented in this file.
   `partner_percentage` when the swap pays the invoice of a reverse swap created
   on the same maker with the same key. `None` when the maker publishes no such
   rate. Rust code that builds `SubmarineFees` as a literal must set the field.
+- Python and React Native: `CreateReverseRequest` and `CreateChainRequest`
+  accept `claim_fee_output`, which the TypeScript package already did. It asks
+  the maker's L-USDT lockup to also pay L-BTC to the same HTLC, so the claiming
+  wallet needs no L-BTC for the fee.
+- Rust: `BoltzApiClientV2::create_submarine_swap`, `create_reverse_swap` and
+  `create_chain_swap` create a swap and check the maker's answer against the
+  request, the caller's asset pins (`CreatePins`) and the accepted pair card.
+  `Currency` parses from its symbol, and `Error::InvalidArgument` reports a
+  request refused before anything was sent.
 
 ### Changed
 
@@ -36,6 +45,11 @@ All notable changes to this project will be documented in this file.
   (`boltz`, `corridor`, `atomic`, `lnurl`, `network`, `swap`, `util`,
   `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
   generated JavaScript and TypeScript API is unchanged.
+- Every binding creates swaps through those shared Rust methods instead of its
+  own copy of the checks, so each now runs all of them. TypeScript refuses a
+  reverse swap that sets both `invoiceAmount` and `onchainAmount`, or neither
+  and no `invoice`, before contacting the maker. Python and React Native make
+  that check before fetching the pair card rather than after.
 
 ### Changed — documentation
 

@@ -15,71 +15,33 @@ use ::kaleidoswap::boltz::{
     SwapStatus,
 };
 use ::kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
-use ::kaleidoswap::network::Chain;
+use ::kaleidoswap::network::{Chain, Currency};
 use ::kaleidoswap::swaps::magic_routing;
 use ::kaleidoswap::swaps::rgb::{RgbCooperativeRefundRequest, RgbLockConsignment};
+use ::kaleidoswap::swaps::CreatePins;
 use std::sync::Arc;
 use tokio::sync::{broadcast, Mutex as TokioMutex};
 use wasm_bindgen::prelude::*;
 
-/// Resolve a Boltz asset identifier to its chain and currency before posting a
+/// Resolve a Boltz asset identifier to its chain on `network` before posting a
 /// create request, so an unsupported asset cannot leave an orphan server swap.
-fn asset_from_boltz(
-    s: &str,
-    network: &str,
-) -> Result<
-    (
-        ::kaleidoswap::network::Chain,
-        ::kaleidoswap::network::Currency,
-    ),
-    JsValue,
-> {
-    use ::kaleidoswap::network::{Chain, Currency};
-
+fn chain_from_boltz(symbol: &str, network: &str) -> Result<Chain, JsValue> {
     let net = parse_network(network)?;
-    match s {
-        "BTC" => Ok((Chain::Bitcoin(net.into()), Currency::Btc)),
-        "USDT-RGB" => Ok((Chain::Bitcoin(net.into()), Currency::UsdtRgb)),
-        "L-BTC" => Ok((Chain::Liquid(net.into()), Currency::LBtc)),
-        "L-USDT" => Ok((Chain::Liquid(net.into()), Currency::LUsdt)),
-        // Named rather than falling through: the maker does publish this
-        // symbol, so a caller reading the catalogue arrives here with a route
-        // it was shown. The refusal has to say where that route actually lives.
-        "ARKD" => Err(arg_err(
+    // Named rather than falling through: the maker does publish this symbol, so
+    // a caller reading the catalogue arrives here with a route it was shown.
+    // The refusal has to say where that route actually lives.
+    if symbol == "ARKD" {
+        return Err(arg_err(
             "ARKD is bitcoin on Arkade, and this SDK cannot build or verify an \
              Arkade VHTLC through the Boltz-shaped create routes. Use the Intents \
              corridor instead: quoteLightningSend() / quoteLightningReceive() on \
              this client for the quote, and kaleidoswap/arkade to fund or \
              claim the lockup",
-        )),
-        other => Err(arg_err(format!("unsupported Boltz asset '{other}'"))),
+        ));
     }
-}
-
-/// Require an explicit local contract pin before any RGB create request.
-fn rgb_contract_before_create(
-    from: ::kaleidoswap::network::Currency,
-    to: ::kaleidoswap::network::Currency,
-    reverse: bool,
-    contract_id: Option<&str>,
-) -> Result<Option<&str>, JsValue> {
-    use ::kaleidoswap::network::Currency;
-    if from != Currency::UsdtRgb && to != Currency::UsdtRgb {
-        return Ok(None);
-    }
-    let expected = if reverse {
-        (Currency::Btc, Currency::UsdtRgb)
-    } else {
-        (Currency::UsdtRgb, Currency::Btc)
-    };
-    if (from, to) != expected {
-        return Err(arg_err("unsupported USDT-RGB swap direction"));
-    }
-    match contract_id {
-        Some(id) if !id.trim().is_empty() => Ok(Some(id)),
-        _ => Err(arg_err(
-            "USDT-RGB swaps require rgbContractId before creation",
-        )),
+    match symbol.parse::<Currency>().map_err(core_err)? {
+        Currency::Btc | Currency::UsdtRgb => Ok(Chain::Bitcoin(net.into())),
+        Currency::LBtc | Currency::LUsdt => Ok(Chain::Liquid(net.into())),
     }
 }
 
@@ -423,80 +385,18 @@ impl BoltzClient {
         lusdt_asset_id: Option<StringArg>,
     ) -> Result<CreateSubmarineResponseJs, JsValue> {
         let network = str_arg(network, "network")?;
-        let rgb_contract_id = opt_str_arg(rgb_contract_id, "rgbContractId")?;
-        let rgb_max_htlc_sat = opt_u64_arg(rgb_max_htlc_sat, "rgbMaxHtlcSat")?;
-        let lusdt_asset_id = opt_str_arg(lusdt_asset_id, "lusdtAssetId")?;
-        let req: CreateSubmarineRequest = from_js(req.into())?;
-        let (from_chain, from_currency) = asset_from_boltz(&req.from, &network)?;
-        let (to_chain, to_currency) = asset_from_boltz(&req.to, &network)?;
-        let rgb_contract_id = rgb_contract_before_create(
-            from_currency,
-            to_currency,
-            false,
-            rgb_contract_id.as_deref(),
-        )?;
-        // The pin resolves before any I/O, so a missing one never creates a
-        // swap; the maker's pair card is then only cross-checked against it.
-        let expected_asset_context =
-            match ::kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
-                from_chain,
-                to_chain,
-                from_currency,
-                to_currency,
-                lusdt_asset_id.as_deref(),
-            )
-            .map_err(core_err)?
-            {
-                Some(trusted) => {
-                    let pair_card = self
-                        .inner
-                        .get_submarine_pairs()
-                        .await
-                        .map_err(core_err)?
-                        .expected_liquid_asset_context(from_currency, to_currency)
-                        .map_err(core_err)?;
-                    Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
-                }
-                None => None,
-            };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_submarine_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
+        let pins = CreatePins {
+            rgb_contract_id: opt_str_arg(rgb_contract_id, "rgbContractId")?,
+            rgb_max_htlc_sat: opt_u64_arg(rgb_max_htlc_sat, "rgbMaxHtlcSat")?,
+            lusdt_asset_id: opt_str_arg(lusdt_asset_id, "lusdtAssetId")?,
         };
-        let resp = self.inner.post_swap_req(&req).await.map_err(core_err)?;
-        if let Some(contract_id) = rgb_contract_id {
-            let Chain::Bitcoin(chain) = from_chain else {
-                unreachable!("RGB is Bitcoin only")
-            };
-            resp.validate_rgb_with_max_htlc_sat(
-                &req.invoice,
-                &req.refund_public_key,
-                chain,
-                contract_id,
-                rgb_max_htlc_sat
-                    .unwrap_or(::kaleidoswap::swaps::rgb::DEFAULT_MAX_SUBMARINE_HTLC_SAT),
-            )
-            .map_err(core_err)?;
-        } else {
-            resp.validate_with_currency_and_asset_context(
-                &req.invoice,
-                &req.refund_public_key,
-                from_chain,
-                Some(from_currency),
-                expected_asset_context,
-            )
-            .map_err(core_err)?;
-        }
-        resp.validate_amounts(&req.invoice, accepted_pair.as_ref())
+        let req: CreateSubmarineRequest = from_js(req.into())?;
+        let from = chain_from_boltz(&req.from, &network)?;
+        let to = chain_from_boltz(&req.to, &network)?;
+        let resp = self
+            .inner
+            .create_submarine_swap(&req, from, to, &pins)
+            .await
             .map_err(core_err)?;
         to_typed_js(&resp)
     }
@@ -509,99 +409,18 @@ impl BoltzClient {
         lusdt_asset_id: Option<StringArg>,
     ) -> Result<CreateReverseResponseJs, JsValue> {
         let network = str_arg(network, "network")?;
-        let rgb_contract_id = opt_str_arg(rgb_contract_id, "rgbContractId")?;
-        let lusdt_asset_id = opt_str_arg(lusdt_asset_id, "lusdtAssetId")?;
+        let pins = CreatePins {
+            rgb_contract_id: opt_str_arg(rgb_contract_id, "rgbContractId")?,
+            lusdt_asset_id: opt_str_arg(lusdt_asset_id, "lusdtAssetId")?,
+            ..CreatePins::default()
+        };
         let req: CreateReverseRequest = from_js(req.into())?;
-        if req.onchain_amount.is_some() && req.pair_hash.is_none() {
-            return Err(arg_err(
-                "onchainAmount needs pairHash: the accepted card bounds the invoice",
-            ));
-        }
-        let claim_pk = req.claim_public_key;
-        let to = req.to.clone();
-        let preimage_hash = req.preimage_hash;
-        let invoice = req.invoice.clone();
-        let (from_chain, from_currency) = asset_from_boltz(&req.from, &network)?;
-        let (to_chain, to_currency) = asset_from_boltz(&to, &network)?;
-        let rgb_contract_id = rgb_contract_before_create(
-            from_currency,
-            to_currency,
-            true,
-            rgb_contract_id.as_deref(),
-        )?;
-        // The pin resolves before any I/O, so a missing one never creates a
-        // swap; the maker's pair card is then only cross-checked against it.
-        let expected_asset_context =
-            match ::kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
-                from_chain,
-                to_chain,
-                from_currency,
-                to_currency,
-                lusdt_asset_id.as_deref(),
-            )
-            .map_err(core_err)?
-            {
-                Some(trusted) => {
-                    let pair_card = self
-                        .inner
-                        .get_reverse_pairs()
-                        .await
-                        .map_err(core_err)?
-                        .expected_liquid_asset_context(from_currency, to_currency)
-                        .map_err(core_err)?;
-                    Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
-                }
-                None => None,
-            };
-        // Validate the returned tree/address regardless of request form: derive
-        // the payment hash from `preimage_hash` or, in the invoice form, from the
-        // invoice itself. Never hand back an unvalidated response to fund.
-        let preimage = if let Some(hash) = preimage_hash {
-            ::kaleidoswap::util::secrets::Preimage::from_sha256_str(&hash.to_string())
-                .map_err(core_err)?
-        } else if let Some(inv) = &invoice {
-            ::kaleidoswap::util::secrets::Preimage::from_invoice_str(inv).map_err(core_err)?
-        } else {
-            return Err(arg_err(
-                "reverse swap request needs preimageHash or invoice",
-            ));
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_reverse_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
-        };
+        let from = chain_from_boltz(&req.from, &network)?;
+        let to = chain_from_boltz(&req.to, &network)?;
         let resp = self
             .inner
-            .post_reverse_req(req.clone())
+            .create_reverse_swap(&req, from, to, &pins)
             .await
-            .map_err(core_err)?;
-        if let Some(contract_id) = rgb_contract_id {
-            let Chain::Bitcoin(chain) = to_chain else {
-                unreachable!("RGB is Bitcoin only")
-            };
-            resp.validate_rgb(&preimage, &claim_pk, chain, contract_id)
-                .map_err(core_err)?;
-        } else {
-            resp.validate_with_source_and_asset_context(
-                &preimage,
-                &claim_pk,
-                from_chain,
-                to_chain,
-                Some(to_currency),
-                expected_asset_context,
-            )
-            .map_err(core_err)?;
-        }
-        resp.validate_amounts(&req, accepted_pair.as_ref())
             .map_err(core_err)?;
         to_typed_js(&resp)
     }
@@ -613,89 +432,17 @@ impl BoltzClient {
         lusdt_asset_id: Option<StringArg>,
     ) -> Result<CreateChainResponseJs, JsValue> {
         let network = str_arg(network, "network")?;
-        let lusdt_asset_id = opt_str_arg(lusdt_asset_id, "lusdtAssetId")?;
+        let pins = CreatePins {
+            lusdt_asset_id: opt_str_arg(lusdt_asset_id, "lusdtAssetId")?,
+            ..CreatePins::default()
+        };
         let req: CreateChainRequest = from_js(req.into())?;
-        // Both keys are required so the returned lockup script/tree can be
-        // checked against the request — never hand back an unvalidated
-        // response to fund (same guarantee as the reverse path). Reject (and
-        // resolve the chains) *before* posting, so a bad request can't create
-        // an orphan swap server-side.
-        let (claim_pk, refund_pk) = match (req.claim_public_key, req.refund_public_key) {
-            (Some(claim_pk), Some(refund_pk)) => (claim_pk, refund_pk),
-            _ => {
-                return Err(arg_err(
-                    "chain swap request needs claimPublicKey and refundPublicKey",
-                ))
-            }
-        };
-        let (from_chain, from_currency) = asset_from_boltz(&req.from, &network)?;
-        let (to_chain, to_currency) = asset_from_boltz(&req.to, &network)?;
-        if from_currency == ::kaleidoswap::network::Currency::UsdtRgb
-            || to_currency == ::kaleidoswap::network::Currency::UsdtRgb
-        {
-            return Err(arg_err("USDT-RGB chain swaps are unsupported"));
-        }
-        // The pin resolves before any I/O, so a missing one never creates a
-        // swap; the maker's pair card is then only cross-checked against it.
-        let expected_asset_context =
-            match ::kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
-                from_chain,
-                to_chain,
-                from_currency,
-                to_currency,
-                lusdt_asset_id.as_deref(),
-            )
-            .map_err(core_err)?
-            {
-                Some(trusted) => {
-                    let pair_card = self
-                        .inner
-                        .get_chain_pairs()
-                        .await
-                        .map_err(core_err)?
-                        .expected_liquid_asset_context(from_currency, to_currency)
-                        .map_err(core_err)?;
-                    Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
-                }
-                None => None,
-            };
-        let (from_asset_context, to_asset_context) = match (from_currency, to_currency) {
-            (::kaleidoswap::network::Currency::LUsdt, _) => (expected_asset_context, None),
-            (_, ::kaleidoswap::network::Currency::LUsdt) => (None, expected_asset_context),
-            _ => (None, None),
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_chain_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
-        };
-        let preimage_hash = req.preimage_hash;
+        let from = chain_from_boltz(&req.from, &network)?;
+        let to = chain_from_boltz(&req.to, &network)?;
         let resp = self
             .inner
-            .post_chain_req(req.clone())
+            .create_chain_swap(&req, from, to, &pins)
             .await
-            .map_err(core_err)?;
-        resp.validate_with_currency_and_asset_context(
-            &claim_pk,
-            &refund_pk,
-            from_chain,
-            to_chain,
-            &preimage_hash,
-            Some(from_currency),
-            Some(to_currency),
-            from_asset_context,
-            to_asset_context,
-        )
-        .map_err(core_err)?;
-        resp.validate_amounts(&req, accepted_pair.as_ref())
             .map_err(core_err)?;
         to_typed_js(&resp)
     }
@@ -1077,14 +824,14 @@ pub fn validate_chain_timeout_headroom(
 #[cfg(test)]
 mod boltz_asset_tests {
     use super::*;
-    use ::kaleidoswap::network::{BitcoinChain, Chain, Currency, LiquidChain};
+    use ::kaleidoswap::network::{BitcoinChain, LiquidChain};
 
     /// `ARKD` is a symbol the maker publishes, so a caller reading the
     /// catalogue arrives here holding a route it was shown. The refusal has
     /// to name where that route actually lives, not just that it is refused.
     #[test]
     fn arkd_is_refused_with_a_pointer_to_the_corridor() {
-        let err = asset_from_boltz("ARKD", "signet").unwrap_err();
+        let err = chain_from_boltz("ARKD", "signet").unwrap_err();
         let message = js_sys::Reflect::get(&err, &JsValue::from_str("message"))
             .ok()
             .and_then(|m| m.as_string())
@@ -1095,11 +842,10 @@ mod boltz_asset_tests {
     }
 
     #[test]
-    fn lusdt_resolves_to_liquid_chain_and_distinct_currency() {
-        let (chain, currency) = asset_from_boltz("L-USDT", "regtest").unwrap();
+    fn lusdt_resolves_to_liquid_chain() {
+        let chain = chain_from_boltz("L-USDT", "regtest").unwrap();
 
         assert_eq!(chain, Chain::Liquid(LiquidChain::LiquidRegtest));
-        assert_eq!(currency, Currency::LUsdt);
     }
 
     /// `"signet"` must parse (it is the KaleidoSwap maker's network) and fan out
@@ -1107,13 +853,12 @@ mod boltz_asset_tests {
     /// identically and so mismatches without erroring.
     #[test]
     fn signet_resolves_to_signet_chain() {
-        let (chain, currency) = asset_from_boltz("BTC", "signet").unwrap();
+        let chain = chain_from_boltz("BTC", "signet").unwrap();
 
         assert_eq!(chain, Chain::Bitcoin(BitcoinChain::BitcoinSignet));
-        assert_eq!(currency, Currency::Btc);
 
         // Liquid has no signet, so the L-BTC side pairs with Liquid testnet.
-        let (chain, _) = asset_from_boltz("L-BTC", "signet").unwrap();
+        let chain = chain_from_boltz("L-BTC", "signet").unwrap();
         assert_eq!(chain, Chain::Liquid(LiquidChain::LiquidTestnet));
     }
 }

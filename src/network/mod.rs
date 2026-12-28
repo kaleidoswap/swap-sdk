@@ -39,6 +39,23 @@ impl fmt::Display for Currency {
     }
 }
 
+impl FromStr for Currency {
+    type Err = Error;
+
+    /// The inverse of `Display`: the symbol a create request carries.
+    fn from_str(symbol: &str) -> Result<Self, Self::Err> {
+        match symbol {
+            "BTC" => Ok(Currency::Btc),
+            "L-BTC" => Ok(Currency::LBtc),
+            "L-USDT" => Ok(Currency::LUsdt),
+            "USDT-RGB" => Ok(Currency::UsdtRgb),
+            other => Err(Error::InvalidArgument(format!(
+                "unsupported Boltz asset '{other}'"
+            ))),
+        }
+    }
+}
+
 impl fmt::Display for Chain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
