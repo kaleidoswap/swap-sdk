@@ -56,6 +56,9 @@ wrapper calls the read-only `.github/workflows/release-build.yaml` artifact
 graph, then owns the protected publisher and GitHub-release jobs. The preflight
 rejects a malformed tag, version drift, a commit that is not reachable from
 `trunk`, an occupied enabled-registry version, or an invalid publisher flag.
+It also rejects a commit on which a required trunk check did not pass
+(`scripts/check_commit_checks.py`): wait for the trunk run of the commit to
+finish, and rerun a cancelled job, before pushing the tag.
 
 The workflow builds five native Python wheels, one Python sdist, and one npm
 tarball. The `release-ready` job downloads those exact files, validates the

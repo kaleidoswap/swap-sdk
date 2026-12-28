@@ -122,6 +122,19 @@ jobs:
           echo "release_id=${RELEASE_ID}" >> "${GITHUB_OUTPUT}"
           echo "tag=${effective_tag}" >> "${GITHUB_OUTPUT}"
           echo "version=${effective_tag#v}" >> "${GITHUB_OUTPUT}"
+      - name: Require green trunk checks on the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A rehearsal builds a commit whose checks are still running, so it
+          # only proves the API is readable, against the trunk tip.
+          if [ "${REHEARSAL}" = "true" ]; then
+            python3 scripts/check_commit_checks.py --report-only \
+              "$(git rev-parse origin/trunk)"
+          else
+            python3 scripts/check_commit_checks.py \
+              "${{ steps.release.outputs.commit }}"
+          fi
       - name: Verify registry availability and publisher configuration
         run: |
           # A rehearsal must not assert that the current version is unclaimed:
