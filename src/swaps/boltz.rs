@@ -7676,7 +7676,7 @@ mod tests {
             .http_client
             .post(&url)
             .json(&serde_json::json!({ "quote": true }));
-        let req_builder = client.maybe_add_timeout(req_builder);
+        let req_builder = req_builder.timeout(client.timeout);
         let req_builder = BoltzApiClientV2::maybe_add_swap_auth(req_builder, Some(auth)).unwrap();
         let request = req_builder.build().unwrap();
 
