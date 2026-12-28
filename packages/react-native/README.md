@@ -47,6 +47,59 @@ New architecture only, and a bare or prebuilt app — the module is native code,
 so it does not run in Expo Go. With Expo, use `expo prebuild` and a development
 build.
 
+## Quickstart: `KaleidoSwap`
+
+Most integrations want the high-level `KaleidoSwap`: you name what you pay and
+what you receive, and the SDK prices the route, creates the swap, and follows
+it to the end, claiming or refunding on its own. The store and the signer are
+yours; the SDK holds no key material and never funds anything on your behalf.
+
+```ts
+import {
+  Amount,
+  Asset,
+  FileStore,
+  KaleidoSwap,
+  KaleidoSwapOptions,
+  MnemonicSigner,
+  Network,
+} from "kaleidoswap-react-native";
+
+// Once, at app scope: one FileStore and one KaleidoSwap per store directory.
+const kaleido = new KaleidoSwap(
+  KaleidoSwapOptions.create({
+    network: Network.Signet,
+    store: new FileStore(storeDir),
+    signer: new MnemonicSigner(swapMnemonic, undefined, Network.Signet),
+  }),
+);
+
+// At every launch: finish or refund whatever a previous run left in the store,
+// and follow what is still in flight.
+const report = await kaleido.resume();
+await Promise.allSettled(report.resumed.map((swap) => swap.watch({ onPhase })));
+
+// Quote, start, follow.
+const { quote, refusal } = await kaleido.quote({
+  pay: new Asset.BtcLightning(),
+  receive: new Asset.BtcLiquid(),
+  amount: new Amount.Pay(50_000n),
+});
+if (!quote) throw new Error(refusal!.message);
+
+const swap = await kaleido.start(quote, {
+  destination: liquidAddress,
+  refundAddress: undefined,
+});
+showInvoice(swap.action().invoice!);
+await swap.watch({ onPhase }); // rejects with Exception.Swap on refunded or failed
+```
+
+The full surface is [below](#high-level-api-kaleidoswap); runnable versions are
+in [`examples/`](examples/). `KaleidoSwap` serves Lightning ↔ on-chain BTC and
+Lightning ↔ L-BTC; the other routes, and what each binding reaches, are in the
+[route table](https://github.com/kaleidoswap/swap-sdk/blob/trunk/README.md#routes).
+
 ## Arkade
 
 The Arkade Intents corridor is a separate entry point:
