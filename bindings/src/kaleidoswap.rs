@@ -227,8 +227,8 @@ pub struct SwapAction {
 }
 
 /// The persisted record's fields worth showing. The record itself, which carries
-/// the maker's per-swap credential, reaches a store only through
-/// `SwapStore::put`, never through this type.
+/// the maker's per-swap credential, reaches a store only through its
+/// persistence callbacks, never through this type.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SwapRecord {
     pub id: String,
@@ -287,6 +287,8 @@ fn signer_err(e: impl std::fmt::Display) -> core::SwapError {
 #[uniffi::export(with_foreign)]
 pub trait SwapStore: Send + Sync {
     fn get(&self, id: String) -> Result<Option<String>, Error>;
+    /// Atomically insert an absent ID. An existing record must be left intact.
+    fn create(&self, id: String, record_json: String) -> Result<bool, Error>;
     fn put(&self, id: String, record_json: String) -> Result<(), Error>;
     fn list(&self) -> Result<Vec<String>, Error>;
     /// Hands out the next BIP85 child index, exactly once.
@@ -347,6 +349,10 @@ impl core::SwapStore for ForeignStore {
             Some(json) => serde_json::from_str(&json).map(Some).map_err(store_err),
             None => Ok(None),
         }
+    }
+    async fn create(&self, record: &core::SwapRecord) -> Result<bool, core::SwapError> {
+        let json = serde_json::to_string(record).map_err(store_err)?;
+        self.0.create(record.id.clone(), json).map_err(store_err)
     }
     async fn put(&self, record: &core::SwapRecord) -> Result<(), core::SwapError> {
         let json = serde_json::to_string(record).map_err(store_err)?;
@@ -524,6 +530,14 @@ impl SwapStore for FileStore {
         let record = block_on(core::SwapStore::get(&self.0, &id))?;
         Ok(record.map(|r| serde_json::to_string(&r).unwrap_or_default()))
     }
+    fn create(&self, id: String, record_json: String) -> Result<bool, Error> {
+        let record: core::SwapRecord =
+            serde_json::from_str(&record_json).map_err(|e| Error::Generic(e.to_string()))?;
+        if record.id != id {
+            return Err(Error::Generic("Mismatched swap id".into()));
+        }
+        Ok(block_on(core::SwapStore::create(&self.0, &record))?)
+    }
     fn put(&self, _id: String, record_json: String) -> Result<(), Error> {
         let record: core::SwapRecord =
             serde_json::from_str(&record_json).map_err(|e| Error::Generic(e.to_string()))?;
@@ -545,6 +559,14 @@ impl SwapStore for MemoryStore {
     fn get(&self, id: String) -> Result<Option<String>, Error> {
         let record = block_on(core::SwapStore::get(&self.0, &id))?;
         Ok(record.map(|r| serde_json::to_string(&r).unwrap_or_default()))
+    }
+    fn create(&self, id: String, record_json: String) -> Result<bool, Error> {
+        let record: core::SwapRecord =
+            serde_json::from_str(&record_json).map_err(|e| Error::Generic(e.to_string()))?;
+        if record.id != id {
+            return Err(Error::Generic("Mismatched swap id".into()));
+        }
+        Ok(block_on(core::SwapStore::create(&self.0, &record))?)
     }
     fn put(&self, _id: String, record_json: String) -> Result<(), Error> {
         let record: core::SwapRecord =

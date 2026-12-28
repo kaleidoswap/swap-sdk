@@ -40,11 +40,12 @@ export * from "./reconcile.js";
 export { resolveLightningAddress } from "../vendor/bindings_wasm.js";
 
 /** Create-time timeout checks against a trusted tip (`esploraTipHeight`), to
- * run before paying a reverse swap's invoice or funding a chain swap. The
- * maker's `height()` is not a trusted tip. */
+ * run before paying a reverse swap's invoice or funding a submarine or
+ * chain swap. The maker's `height()` is not a trusted tip. */
 export {
   validateReverseTimeoutHeadroom,
   validateChainTimeoutHeadroom,
+  validateSubmarineRefundTimeout,
 } from "../vendor/bindings_wasm.js";
 
 export type {
@@ -167,8 +168,8 @@ export {
 // WebSocket swap-status stream. Call `runWsLoop()` WITHOUT awaiting (it runs in
 // the background), `await subscribeSwap(id)`, then poll `updates().next()`.
 // `next()` resolves with a `SwapStatus` (untyped `any` — Boltz-protocol-defined).
-// `await close()` when done: it closes the socket and ends the loop, which
-// `free()` cannot do while the loop runs.
+// `await close()` when done: it closes the socket and ends the loop. Freeing
+// the final stream object also stops the loop.
 export {
   BoltzWsApi as SwapWsApi,
   BoltzWsUpdates as SwapWsUpdates,
@@ -480,7 +481,7 @@ export class PreparedLiquidSpend {
     fundedPset: FundedLiquidPset,
     keysSecretHex: string,
     preimageHex: string,
-  ): BtcLikeTransaction {
+  ): Promise<BtcLikeTransaction> {
     return this.inner.finalizeClaim(fundedPset, keysSecretHex, preimageHex);
   }
 

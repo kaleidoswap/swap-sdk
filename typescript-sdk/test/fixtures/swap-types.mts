@@ -72,7 +72,7 @@ const payoutReference: string | undefined = status.payout?.reference;
 const audit: unknown = status.events?.[0]?.data;
 const swaps: SwapRestoreResponse[] = await client.swapRestore("xpub", "m", 50);
 for (const swap of swaps) {
-  const kind: "submarine" | "reverse" | "chain" = swap.type;
+  const kind: "submarine" | "reverse" | "chain" | "unknown" = swap.type;
   const createdAt: bigint = swap.createdAt;
   const keyIndex: number | undefined = swap.claimDetails?.keyIndex;
   const restoredAmount: bigint | undefined = swap.refundDetails?.amount;

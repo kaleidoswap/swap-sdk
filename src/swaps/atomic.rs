@@ -1345,7 +1345,7 @@ mod tests {
                 }),
             ),
         ]);
-        let client = BoltzApiClientV2::new(url, None);
+        let client = BoltzApiClientV2::new(url, None).unwrap();
 
         let quoted = client
             .atomic_quote(&request(), &expect(), NOW)
@@ -1386,7 +1386,7 @@ mod tests {
         let mut q = quote();
         q.offer["maker_gives"]["amount"] = json!(1);
         let (url, server) = mock_maker(vec![(201, serde_json::to_value(&q).unwrap())]);
-        let client = BoltzApiClientV2::new(url, None);
+        let client = BoltzApiClientV2::new(url, None).unwrap();
         let err = client
             .atomic_quote(&request(), &expect(), NOW)
             .await

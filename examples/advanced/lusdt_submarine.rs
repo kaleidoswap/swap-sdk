@@ -16,7 +16,7 @@ use common::{api_client, network, required_env, sdk, swap_key, wait_for_status};
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let (network, liquid_chain) = network()?;
-    let api = api_client();
+    let api = api_client()?;
     let invoice = required_env("BOLT11_INVOICE")?;
     let (swap_index, refund_key) = swap_key(network)?;
     let refund_public_key = PublicKey::new(refund_key.public_key());

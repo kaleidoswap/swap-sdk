@@ -394,6 +394,19 @@ pub enum RfqAnswer {
 }
 
 impl RfqAnswer {
+    /// Verify that this answer belongs to `request` before exposing a quote to
+    /// code that can act on it.
+    ///
+    /// Refusals remain ordinary answers, but must still carry the request's
+    /// version and id. Quotes additionally bind the pair and any route-specific
+    /// fields that the client supplied.
+    pub fn verify_against_request(&self, request: &RfqRequest) -> Result<(), Error> {
+        match self {
+            Self::Quote(quote) => quote.verify_against_request(request),
+            Self::Refusal(refusal) => verify_answer_identity(refusal.v, &refusal.rfq_id, request),
+        }
+    }
+
     /// The quote, or an [`Error::Protocol`] naming the refusal — for callers
     /// that have no separate refusal path.
     pub fn into_quote(self) -> Result<RfqQuote, Error> {
@@ -488,6 +501,93 @@ pub struct ReceiveInvoiceFacts {
 }
 
 impl RfqQuote {
+    /// Check that this quote is the answer to `request`.
+    ///
+    /// A Lightning-send quote is exact-out: its payment hash and `to_amount`
+    /// come from the request's BOLT11 invoice. The request also fixes the
+    /// refund identity, while the quote must supply both destinations needed
+    /// to construct and compare the covenant before funding.
+    pub fn verify_against_request(&self, request: &RfqRequest) -> Result<(), Error> {
+        verify_answer_identity(self.v, &self.rfq_id, request)?;
+        if self.pair != request.pair {
+            return Err(Error::Protocol(format!(
+                "quote {} is for pair {}, requested {}",
+                self.rfq_id, self.pair, request.pair
+            )));
+        }
+
+        if request.route() == Some(CorridorRoute::LightningSend) {
+            self.verify_lightning_send_request(request)?;
+        }
+        Ok(())
+    }
+
+    fn verify_lightning_send_request(&self, request: &RfqRequest) -> Result<(), Error> {
+        if request.amount_side != AmountSide::To || request.amount.is_some() {
+            return Err(Error::Protocol(
+                "a Lightning-send request must fix the to side with its invoice".to_owned(),
+            ));
+        }
+
+        let invoice_raw = request_profile_string(request, "invoice")?;
+        // These values are not echoed by the maker: they remain the client's
+        // inputs to the covenant derivation, so a fundable request must retain
+        // both rather than replacing either with response data.
+        request_profile_string(request, "refund_address")?;
+        request_profile_string(request, "client_refund_pubkey")?;
+
+        let invoice = Bolt11Invoice::from_str(invoice_raw.trim()).map_err(|e| {
+            Error::Protocol(format!(
+                "the requested Lightning-send invoice does not decode: {e}"
+            ))
+        })?;
+        let invoice_msats = invoice
+            .amount_milli_satoshis()
+            .filter(|amount| *amount > 0)
+            .ok_or_else(|| {
+                Error::Protocol("the requested Lightning-send invoice names no amount".to_owned())
+            })?;
+        if invoice_msats % 1_000 != 0 {
+            return Err(Error::Protocol(format!(
+                "the requested Lightning-send invoice amount {invoice_msats} msat is not a whole number of sats"
+            )));
+        }
+        let invoice_sats = invoice_msats / 1_000;
+        if self.to_amount != invoice_sats {
+            return Err(Error::Protocol(format!(
+                "quote {} has to_amount {}, but the requested invoice is for {invoice_sats} sats",
+                self.rfq_id, self.to_amount
+            )));
+        }
+
+        let quoted_hash = self.profile.payment_hash.as_deref().ok_or_else(|| {
+            Error::Protocol(format!("quote {} carries no payment_hash", self.rfq_id))
+        })?;
+        let invoice_hash = invoice.payment_hash().to_string();
+        if !quoted_hash.eq_ignore_ascii_case(&invoice_hash) {
+            return Err(Error::Protocol(format!(
+                "quote {} payment_hash does not match the requested invoice",
+                self.rfq_id
+            )));
+        }
+
+        for (field, value) in [
+            ("lockup_address", self.profile.lockup_address.as_deref()),
+            (
+                "receiver_pk_script",
+                self.profile.receiver_pk_script.as_deref(),
+            ),
+        ] {
+            if value.is_none_or(str::is_empty) {
+                return Err(Error::Protocol(format!(
+                    "quote {} carries no {field}",
+                    self.rfq_id
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// The maker's fee, sats: the spread between what the trader gives and
     /// what it receives.
     pub fn fee_sats(&self) -> u64 {
@@ -649,6 +749,33 @@ impl RfqQuote {
         }
         Ok(())
     }
+}
+
+fn verify_answer_identity(version: u8, rfq_id: &str, request: &RfqRequest) -> Result<(), Error> {
+    if version != request.v {
+        return Err(Error::Protocol(format!(
+            "corridor answer version {version} does not match request version {}",
+            request.v
+        )));
+    }
+    if rfq_id != request.rfq_id {
+        return Err(Error::Protocol(format!(
+            "corridor answer is for rfq {rfq_id}, requested {}",
+            request.rfq_id
+        )));
+    }
+    Ok(())
+}
+
+fn request_profile_string<'a>(request: &'a RfqRequest, field: &str) -> Result<&'a str, Error> {
+    request
+        .profile
+        .get(field)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            Error::Protocol(format!("Lightning-send request profile carries no {field}"))
+        })
 }
 
 /// The origin the corridor hangs off, from the `/v2` base URL every client in
@@ -916,6 +1043,103 @@ mod tests {
             .build_signed(|msg: &Message| secp.sign_ecdsa_recoverable(msg, &key))
             .unwrap()
             .to_string()
+    }
+
+    fn send_request_and_answer() -> (RfqRequest, RfqAnswer) {
+        let payment_hash = sha256::Hash::hash(b"send invoice");
+        let request = LightningSendRequest {
+            rfq_id: "send-rfq".into(),
+            invoice: invoice(payment_hash, 12_000, 1_800_000_000, 600),
+            refund_address: "tark1qrefund".into(),
+            client_refund_pubkey: XONLY.into(),
+        };
+        let wire = RfqRequest::from(&request);
+        let answer = RfqAnswer::Quote(Box::new(RfqQuote {
+            v: 1,
+            rfq_id: request.rfq_id,
+            pair: LIGHTNING_SEND_PAIR.into(),
+            from_amount: 12_120,
+            to_amount: 12_000,
+            solver_pubkey: XONLY.into(),
+            valid_until: 1_800_000_120,
+            refund_locktime: Some(1_800_009_000),
+            profile: QuoteProfile {
+                payment_hash: Some(payment_hash.to_string()),
+                lockup_address: Some("tark1qlockup".into()),
+                receiver_pk_script: Some("5120aa".into()),
+                ..QuoteProfile::default()
+            },
+        }));
+        (wire, answer)
+    }
+
+    fn answer_quote_mut(answer: &mut RfqAnswer) -> &mut RfqQuote {
+        match answer {
+            RfqAnswer::Quote(quote) => quote,
+            RfqAnswer::Refusal(_) => panic!("expected quote"),
+        }
+    }
+
+    #[test]
+    fn a_send_answer_is_bound_to_its_request() {
+        let (request, answer) = send_request_and_answer();
+        answer
+            .verify_against_request(&request)
+            .expect("matching quote");
+
+        let refusal = RfqAnswer::Refusal(RfqRefusal {
+            v: request.v,
+            rfq_id: request.rfq_id.clone(),
+            reason: RefusalReason::PricingUnavailable,
+        });
+        refusal
+            .verify_against_request(&request)
+            .expect("matching refusal remains an answer");
+    }
+
+    #[test]
+    fn a_send_quote_must_match_the_requested_invoice() {
+        let (request, answer) = send_request_and_answer();
+
+        let mut wrong_hash = answer.clone();
+        answer_quote_mut(&mut wrong_hash).profile.payment_hash =
+            Some(sha256::Hash::hash(b"another invoice").to_string());
+        assert!(wrong_hash.verify_against_request(&request).is_err());
+
+        let mut wrong_amount = answer.clone();
+        answer_quote_mut(&mut wrong_amount).to_amount += 1;
+        assert!(wrong_amount.verify_against_request(&request).is_err());
+    }
+
+    #[test]
+    fn a_send_quote_requires_request_identity_and_destinations() {
+        let (request, answer) = send_request_and_answer();
+
+        let mut wrong_id = answer.clone();
+        answer_quote_mut(&mut wrong_id).rfq_id = "another-rfq".into();
+        assert!(wrong_id.verify_against_request(&request).is_err());
+
+        let mut wrong_pair = answer.clone();
+        answer_quote_mut(&mut wrong_pair).pair = LIGHTNING_RECEIVE_PAIR.into();
+        assert!(wrong_pair.verify_against_request(&request).is_err());
+
+        let mut wrong_direction = request.clone();
+        wrong_direction.amount_side = AmountSide::From;
+        assert!(answer.verify_against_request(&wrong_direction).is_err());
+
+        let mut missing_refund_identity = request.clone();
+        missing_refund_identity.profile["client_refund_pubkey"] = Value::Null;
+        assert!(answer
+            .verify_against_request(&missing_refund_identity)
+            .is_err());
+
+        let mut missing_destination = answer.clone();
+        answer_quote_mut(&mut missing_destination)
+            .profile
+            .lockup_address = None;
+        assert!(missing_destination
+            .verify_against_request(&request)
+            .is_err());
     }
 
     fn receive_quote_with(invoice: &str, valid_until: u64, refund_locktime: u64) -> RfqQuote {

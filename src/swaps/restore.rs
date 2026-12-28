@@ -40,6 +40,11 @@ impl SwapScript {
             (SwapRestoreType::Chain, None) => {
                 return Err(Error::Protocol("Chain restore requires a side".into()));
             }
+            (SwapRestoreType::Unknown, _) => {
+                return Err(Error::Protocol(
+                    "This version cannot rebuild a swap of an unknown type".into(),
+                ));
+            }
             _ => {
                 return Err(Error::Protocol(
                     "A side is only valid for a chain restore".into(),

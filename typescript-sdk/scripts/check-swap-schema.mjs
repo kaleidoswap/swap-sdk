@@ -50,6 +50,9 @@ const names = {
   Webhook: "WebhookConfig",
 };
 
+// Values the SDK reports for anything the maker adds later.
+const sdkOnlyValues = { SwapRestoreType: ["unknown"] };
+
 const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
 for (const [path, request, status, response] of [
   [
@@ -301,7 +304,8 @@ for (const [sdk, maker] of Object.entries(names)) {
     const values = nonNull(node.type)
       .map((n) => n.literal?.text)
       .sort();
-    assert.deepEqual(values, [...schema.enum].sort(), `${sdk}: enum drift`);
+    const expected = [...schema.enum, ...(sdkOnlyValues[sdk] ?? [])].sort();
+    assert.deepEqual(values, expected, `${sdk}: enum drift`);
     continue;
   }
   assert.ok(ts.isTypeLiteralNode(node.type), sdk);

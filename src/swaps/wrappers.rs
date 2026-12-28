@@ -2,6 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use bitcoin::hashes::hash160;
 use bitcoin::key::Secp256k1;
 use bitcoin::secp256k1::Keypair;
 use bitcoin::{consensus, Amount, Transaction as BtcTransaction};
@@ -98,6 +99,9 @@ impl Default for ClaimPolicy {
         }
     }
 }
+
+/// The highest height a locktime can name: a timeout no tip comes near.
+const NO_DEADLINE: u32 = 499_999_999;
 
 impl ClaimPolicy {
     pub const BITCOIN_SAFETY_MARGIN_BLOCKS: u32 = 6;
@@ -201,7 +205,7 @@ impl ClaimPolicy {
         )
     }
 
-    async fn ensure_liquid_claimable(
+    pub(crate) async fn ensure_liquid_claimable(
         &self,
         client: &dyn LiquidClient,
         outpoint: &elements::OutPoint,
@@ -233,6 +237,7 @@ pub struct TransactionOptions {
     broadcast_lockup_tx: bool,
     additional_outputs: Vec<(String, u64)>,
     claim_policy: ClaimPolicy,
+    preimage_out: bool,
 }
 
 impl fmt::Debug for TransactionOptions {
@@ -256,6 +261,7 @@ impl Default for TransactionOptions {
             broadcast_lockup_tx: true,
             additional_outputs: Vec::new(),
             claim_policy: ClaimPolicy::default(),
+            preimage_out: false,
         }
     }
 }
@@ -298,6 +304,15 @@ impl TransactionOptions {
     /// stuck claim of your own. See [`ClaimPolicy::allow_conflicting_spend`].
     pub fn with_allow_conflicting_spend(mut self, allow: bool) -> Self {
         self.claim_policy.allow_conflicting_spend = allow;
+        self
+    }
+
+    /// The preimage may already have been handed out, so holding the claim
+    /// back protects nothing: it is built however near the timeout is, or
+    /// past it, and over an unconfirmed spend of the lockup.
+    pub(crate) fn with_preimage_out(mut self) -> Self {
+        self.claim_policy.allow_conflicting_spend = true;
+        self.preimage_out = true;
         self
     }
 
@@ -410,7 +425,7 @@ impl BtcLikeTransaction {
 /// A wrapper for blockchain clients that can be either Bitcoin or Liquid
 pub struct ChainClient {
     bitcoin: Option<Box<dyn BitcoinClient>>,
-    liquid: Option<Box<dyn LiquidClient>>,
+    liquid: Option<Arc<dyn LiquidClient>>,
 }
 
 impl Default for ChainClient {
@@ -433,7 +448,7 @@ impl ChainClient {
     }
 
     pub fn with_liquid(mut self, client: impl LiquidClient + 'static) -> Self {
-        self.liquid = Some(Box::new(client));
+        self.liquid = Some(Arc::new(client));
         self
     }
 
@@ -452,6 +467,12 @@ impl ChainClient {
 
     fn require_liquid_client(&self) -> Result<&dyn LiquidClient, Error> {
         self.liquid_client()
+            .ok_or_else(|| Error::Generic("Expected Liquid client".to_string()))
+    }
+
+    fn require_liquid_client_handle(&self) -> Result<Arc<dyn LiquidClient>, Error> {
+        self.liquid
+            .clone()
             .ok_or_else(|| Error::Generic("Expected Liquid client".to_string()))
     }
 
@@ -489,6 +510,8 @@ pub trait SwapScriptCommon {
     fn swap_type(&self) -> SwapType;
 
     fn receiver_pubkey(&self) -> bitcoin::PublicKey;
+
+    fn hashlock(&self) -> hash160::Hash;
 
     fn partial_sign(
         &self,
@@ -677,7 +700,12 @@ impl SwapScript {
         });
         let mrh_amount = match (&script, chain) {
             (SwapScriptImpl::Liquid(script), _) if !script.requires_caller_funded_pset() => {
-                Some(boltz_lockup - estimate_claim_fee(chain, 0.1))
+                let claim_fee = estimate_claim_fee(chain, 0.1);
+                Some(boltz_lockup.checked_sub(claim_fee).ok_or_else(|| {
+                    Error::Protocol(format!(
+                        "Onchain amount {boltz_lockup} is below the claim fee {claim_fee}"
+                    ))
+                })?)
             }
             _ => None,
         };
@@ -737,6 +765,7 @@ impl SwapScript {
 
         // Verify preimage matches invoice payment hash
         verify_submarine_preimage(invoice, &claim_tx_response.preimage)?;
+        self.verify_preimage_opens_script(&claim_tx_response.preimage)?;
 
         self.validate_cooperative_counterparty(&claim_tx_response.public_key)?;
 
@@ -794,6 +823,19 @@ impl SwapScript {
             signature,
             swap_auth: None,
         })
+    }
+
+    /// The invoice comes from the caller: the preimage must open this swap's
+    /// hashlock as well.
+    fn verify_preimage_opens_script(&self, preimage_hex: &str) -> Result<(), Error> {
+        let hashlock = Preimage::from_str(preimage_hex)?.hash160;
+        let expected = self.script.common().hashlock();
+        if hashlock != expected {
+            return Err(Error::Protocol(format!(
+                "Preimage does not open the swap script: {hashlock},{expected}"
+            )));
+        }
+        Ok(())
     }
 
     fn validate_cooperative_counterparty(
@@ -894,6 +936,10 @@ impl SwapScript {
         Ok(())
     }
 
+    /// Checks that `direct_tx`, a payer's direct payment of a reverse swap,
+    /// pays `claim_address` what the swap would have left after its claim, and
+    /// then broadcasts it. A script without such an amount (Bitcoin, or one
+    /// rebuilt with [`SwapScript::from_liquid`]) is refused.
     pub async fn check_direct_transaction(
         &self,
         chain_client: &ChainClient,
@@ -910,17 +956,17 @@ impl SwapScript {
                 "Magic routing is L-BTC-only and is disabled for L-USDT".to_string(),
             ));
         }
-        chain_client.try_broadcast_tx(direct_tx).await?;
-        if let Some(mrh_amount) = self.mrh_amount {
-            return SwapScript::check_direct_transaction_inner(
-                mrh_amount,
-                network,
-                direct_tx,
-                claim_address,
-                options,
-            );
-        }
-        Ok(())
+        let mrh_amount = self.mrh_amount.ok_or_else(|| {
+            Error::Protocol("This swap has no amount to check a direct payment against".to_string())
+        })?;
+        SwapScript::check_direct_transaction_inner(
+            mrh_amount,
+            network,
+            direct_tx,
+            claim_address,
+            options,
+        )?;
+        chain_client.try_broadcast_tx(direct_tx).await
     }
 
     pub async fn parse_lockup_transaction(
@@ -1036,6 +1082,7 @@ impl SwapScript {
             .as_ref()
             .map(|o| o.claim_policy.clone())
             .unwrap_or_default();
+        let preimage_out = params.options.as_ref().is_some_and(|o| o.preimage_out);
         let additional_outputs =
             self.parse_additional_outputs(params.chain_client, params.options.as_ref())?;
         let cooperative = self
@@ -1083,7 +1130,11 @@ impl SwapScript {
                         chain_client,
                         &utxo.0,
                         &utxo.1.script_pubkey,
-                        script.locktime,
+                        if preimage_out {
+                            bitcoin::absolute::LockTime::from_height(NO_DEADLINE)?
+                        } else {
+                            script.locktime
+                        },
                     )
                     .await?;
 
@@ -1130,7 +1181,11 @@ impl SwapScript {
                         chain_client,
                         &utxo.0,
                         &utxo.1.script_pubkey,
-                        script.locktime,
+                        if preimage_out {
+                            elements::LockTime::from_height(NO_DEADLINE)?
+                        } else {
+                            script.locktime
+                        },
                     )
                     .await?;
 
@@ -1414,7 +1469,7 @@ impl SwapScript {
                 "Caller-funded PSET spends do not take additional outputs".to_string(),
             ));
         }
-        let liquid_client = params.chain_client.require_liquid_client()?;
+        let liquid_client = params.chain_client.require_liquid_client_handle()?;
         // Pin the payout destination to this swap's chain before anything is
         // broadcast or fetched. `Address::from_str` alone accepts another
         // network's encoding and would silently convert it to a script on the
@@ -1455,7 +1510,7 @@ impl SwapScript {
                         })
                     })
                     .transpose()?,
-                liquid_client,
+                liquid_client.as_ref(),
                 params.boltz_api,
                 &params.swap_id,
                 kind.clone(),
@@ -1466,7 +1521,7 @@ impl SwapScript {
             // same chain evidence is required as for `construct_claim`.
             claim_policy
                 .ensure_liquid_claimable(
-                    liquid_client,
+                    liquid_client.as_ref(),
                     &utxo.0,
                     &utxo.1.script_pubkey,
                     script.locktime,
@@ -1476,7 +1531,10 @@ impl SwapScript {
         let context = script.resolved_asset_context(liquid_client.network());
         let secrets = decode_swap_output(&utxo.1, script.blinding_secret(), context.swap_asset)?;
         if let Some(expected) = self.boltz_lockup {
-            self.validate_lockup_amount(Amount::from_sat(secrets.value))?;
+            // A refund returns what the lockup holds, whatever was quoted.
+            if kind == SwapTxKind::Claim {
+                self.validate_lockup_amount(Amount::from_sat(secrets.value))?;
+            }
             if expected.to_sat() != script.expected_amount {
                 return Err(Error::Protocol(
                     "Swap response amount does not match prepared Liquid spend".to_string(),
@@ -1484,15 +1542,27 @@ impl SwapScript {
             }
         }
         let genesis_hash = liquid_client.get_genesis_hash().await?;
-        PreparedLiquidSpend::new(
-            kind,
-            script,
-            &params.output_address,
-            utxo.0,
-            utxo.1,
-            genesis_hash,
-            params.max_fee.min(params.quoted_fee_cap),
-        )
+        let max_fee = params.max_fee.min(params.quoted_fee_cap);
+        match kind {
+            SwapTxKind::Claim => PreparedLiquidSpend::new_claim(
+                script,
+                &params.output_address,
+                utxo,
+                genesis_hash,
+                max_fee,
+                liquid_client,
+                claim_policy,
+            ),
+            SwapTxKind::Refund => PreparedLiquidSpend::new(
+                SwapTxKind::Refund,
+                script,
+                &params.output_address,
+                utxo.0,
+                utxo.1,
+                genesis_hash,
+                max_fee,
+            ),
+        }
     }
 
     pub async fn construct_refund(
@@ -1713,7 +1783,7 @@ mod tests {
             "http://127.0.0.1:1/api",
             1,
         ));
-        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None);
+        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None).unwrap();
         // A mainnet address, offered to a regtest swap.
         let mainnet_address = elements::Address::p2wpkh(
             &elements::bitcoin::PublicKey::new(keys.public_key()),
@@ -1980,6 +2050,63 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    fn liquid_script(hashlock: hash160::Hash) -> LiquidSwapScript {
+        let secp = Secp256k1::new();
+        let keys = Keypair::new(&secp, &mut bitcoin::key::rand::thread_rng());
+        LiquidSwapScript {
+            swap_type: SwapType::Submarine,
+            side: None,
+            funding_addrs: None,
+            hashlock,
+            receiver_pubkey: bitcoin::PublicKey::new(keys.public_key()),
+            locktime: elements::LockTime::from_height(200).unwrap(),
+            sender_pubkey: bitcoin::PublicKey::new(keys.public_key()),
+            blinding_key: None,
+            asset_context: None,
+            expected_amount: 100_000,
+        }
+    }
+
+    #[test]
+    fn a_submarine_preimage_must_open_the_swap_script() {
+        let preimage = Preimage::random();
+        let hex = preimage.to_string().unwrap();
+        let opens = SwapScript::from_liquid(liquid_script(preimage.hash160));
+        assert!(opens.verify_preimage_opens_script(&hex).is_ok());
+        let other = SwapScript::from_liquid(liquid_script(Preimage::random().hash160));
+        assert!(other
+            .verify_preimage_opens_script(&hex)
+            .unwrap_err()
+            .to_string()
+            .contains("does not open the swap script"));
+    }
+
+    /// Neither a payment that cannot be checked nor one that pays too little is
+    /// broadcast: with no Liquid client, a broadcast would fail differently.
+    #[tokio::test]
+    async fn a_direct_payment_is_checked_before_it_is_broadcast() {
+        let address = generate_regtest_address();
+        let tx = create_liquid_tx_explicit(&address, 50_000);
+        let script = SwapScriptImpl::liquid(liquid_script(Preimage::random().hash160));
+        for (mrh_amount, expected) in [
+            (None, "no amount to check"),
+            (Some(Amount::from_sat(100_000)), "less than expected"),
+            (Some(Amount::from_sat(50_000)), "Expected Liquid client"),
+        ] {
+            let error = SwapScript::new(script.clone(), None, mrh_amount)
+                .check_direct_transaction(
+                    &ChainClient::new(),
+                    Network::Regtest,
+                    &tx,
+                    &address,
+                    DirectTxOptions::new(),
+                )
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
     fn signed_test_invoice(payment_hash: sha256::Hash) -> String {
         use lightning_invoice::{Currency, InvoiceBuilder, PaymentSecret};
 
@@ -2175,7 +2302,7 @@ mod tests {
         let (script, our_keys, preimage, lockup, _) = reverse_fixture();
         let lockup_hex = bitcoin::consensus::encode::serialize_hex(&lockup);
         let chain_client = ChainClient::new().with_bitcoin(FakeBitcoin::new(tip, status));
-        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None);
+        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None).unwrap();
         let payout = bitcoin::Address::p2wpkh(
             &bitcoin::CompressedPublicKey(our_keys.public_key()),
             bitcoin::Network::Regtest,
@@ -2220,7 +2347,7 @@ mod tests {
         let fake = FakeBitcoin::new(150, confirmed(150));
         let calls = fake.calls.clone();
         let chain_client = ChainClient::new().with_bitcoin(fake);
-        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None);
+        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None).unwrap();
         let payout = bitcoin::Address::p2wpkh(
             &bitcoin::CompressedPublicKey(our_keys.public_key()),
             bitcoin::Network::Regtest,

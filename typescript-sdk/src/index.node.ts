@@ -9,7 +9,15 @@
 // packaged binary itself so `await init()` is correct in both runtimes.
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 
 import {
   init as initWithSource,
@@ -37,10 +45,10 @@ export const createKaleidoSwap = makeCreateKaleidoSwap({
 /**
  * A {@link SwapStore} over a directory: one JSON file per swap plus `index`
  * for the BIP85 counter, and a `taken-<n>` marker per index handed out.
- * Writes go through a rename so a crash mid-write leaves the previous file,
- * never a torn one. An index is handed out by creating its marker
- * exclusively, so instances and processes sharing the directory never get
- * the same one.
+ * A new record links a complete staged file only if its name is absent;
+ * updates go through a rename so a crash mid-write leaves the previous file,
+ * never a torn one. An index is handed out by creating its marker exclusively,
+ * so instances and processes sharing the directory never get the same one.
  */
 export class FileStore implements SwapStore {
   private readonly dir: URL;
@@ -73,6 +81,22 @@ export class FileStore implements SwapStore {
     await rename(tmp, this.file(name));
   }
 
+  /** Links a complete staged file into place only when `name` is absent. */
+  private async writeNew(name: string, body: string): Promise<boolean> {
+    await mkdir(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = this.file(`${name}.${randomUUID()}.tmp`);
+    await writeFile(tmp, body, { mode: 0o600, flag: "wx" });
+    try {
+      await link(tmp, this.file(name));
+      return true;
+    } catch (error) {
+      if ((error as { code?: string }).code === "EEXIST") return false;
+      throw error;
+    } finally {
+      await unlink(tmp).catch(() => {});
+    }
+  }
+
   async get(id: string): Promise<SwapRecord | undefined> {
     try {
       return JSON.parse(
@@ -86,6 +110,10 @@ export class FileStore implements SwapStore {
 
   async put(record: SwapRecord): Promise<void> {
     await this.write(`${record.id}.json`, toJson(record, 2));
+  }
+
+  async create(record: SwapRecord): Promise<boolean> {
+    return this.writeNew(`${record.id}.json`, toJson(record, 2));
   }
 
   async list(): Promise<SwapRecord[]> {

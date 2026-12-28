@@ -839,14 +839,16 @@ pub struct BoltzClient {
 
 #[wasm_bindgen]
 impl BoltzClient {
-    /// `new BoltzClient(baseUrl, timeoutSecs?)`
+    /// `new BoltzClient(baseUrl, timeoutSecs?)`. `baseUrl` must use HTTPS,
+    /// except for loopback HTTP development endpoints.
     #[wasm_bindgen(constructor)]
     pub fn new(base_url: StringArg, timeout_secs: Option<u64>) -> Result<BoltzClient, JsValue> {
         Ok(BoltzClient {
             inner: BoltzApiClientV2::new(
                 str_arg(base_url, "baseUrl")?,
                 timeout_secs.map(std::time::Duration::from_secs),
-            ),
+            )
+            .map_err(core_err)?,
         })
     }
 
@@ -1096,7 +1098,13 @@ impl BoltzClient {
             false,
             rgb_contract_id.as_deref(),
         )?;
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self
+            .inner
+            .retained_submarine_pair(&req.from, &req.to, req.pair_hash.as_deref())
+            .map_err(core_err)?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context = match kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
             from_chain,
@@ -1110,26 +1118,11 @@ impl BoltzClient {
             Some(trusted) => {
                 let pair_card = self
                     .inner
-                    .get_submarine_pairs()
+                    .get_submarine_pair_asset_context(from_currency, to_currency)
                     .await
-                    .map_err(core_err)?
-                    .expected_liquid_asset_context(from_currency, to_currency)
                     .map_err(core_err)?;
                 Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
             }
-            None => None,
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_submarine_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
             None => None,
         };
         let resp = self.inner.post_swap_req(&req).await.map_err(core_err)?;
@@ -1188,7 +1181,13 @@ impl BoltzClient {
             true,
             rgb_contract_id.as_deref(),
         )?;
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self
+            .inner
+            .retained_reverse_pair(&req.from, &req.to, req.pair_hash.as_deref())
+            .map_err(core_err)?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context = match kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
             from_chain,
@@ -1202,10 +1201,8 @@ impl BoltzClient {
             Some(trusted) => {
                 let pair_card = self
                     .inner
-                    .get_reverse_pairs()
+                    .get_reverse_pair_asset_context(from_currency, to_currency)
                     .await
-                    .map_err(core_err)?
-                    .expected_liquid_asset_context(from_currency, to_currency)
                     .map_err(core_err)?;
                 Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
             }
@@ -1223,19 +1220,6 @@ impl BoltzClient {
             return Err(arg_err(
                 "reverse swap request needs preimageHash or invoice",
             ));
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_reverse_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
         };
         let resp = self
             .inner
@@ -1293,7 +1277,13 @@ impl BoltzClient {
         {
             return Err(arg_err("USDT-RGB chain swaps are unsupported"));
         }
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self
+            .inner
+            .retained_chain_pair(&req.from, &req.to, req.pair_hash.as_deref())
+            .map_err(core_err)?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context = match kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
             from_chain,
@@ -1307,10 +1297,8 @@ impl BoltzClient {
             Some(trusted) => {
                 let pair_card = self
                     .inner
-                    .get_chain_pairs()
+                    .get_chain_pair_asset_context(from_currency, to_currency)
                     .await
-                    .map_err(core_err)?
-                    .expected_liquid_asset_context(from_currency, to_currency)
                     .map_err(core_err)?;
                 Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
             }
@@ -1320,19 +1308,6 @@ impl BoltzClient {
             (kaleidoswap::network::Currency::LUsdt, _) => (expected_asset_context, None),
             (_, kaleidoswap::network::Currency::LUsdt) => (None, expected_asset_context),
             _ => (None, None),
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_chain_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
         };
         let preimage_hash = req.preimage_hash;
         let resp = self
@@ -1624,6 +1599,8 @@ impl BoltzClient {
     // ---- Recovery ----------------------------------------------------------
 
     /// Recover a credential by signing with the restored per-swap taker key.
+    /// Waits out the maker's rate limit for up to a minute, so several
+    /// recoveries in a row take a while.
     #[wasm_bindgen(js_name = recoverSwapAuth)]
     pub async fn recover_swap_auth(
         &self,
@@ -1887,11 +1864,12 @@ impl TxParams {
             self.esplora_timeout_secs,
         )
     }
-    fn boltz(&self) -> kaleidoswap::boltz::BoltzApiClientV2 {
+    fn boltz(&self) -> Result<kaleidoswap::boltz::BoltzApiClientV2, JsValue> {
         kaleidoswap::boltz::BoltzApiClientV2::new(
             self.boltz_base_url.clone(),
             self.boltz_timeout_secs.map(std::time::Duration::from_secs),
         )
+        .map_err(core_err)
     }
 }
 
@@ -1936,11 +1914,12 @@ impl LiquidPsetParams {
         )
     }
 
-    fn boltz(&self) -> kaleidoswap::boltz::BoltzApiClientV2 {
+    fn boltz(&self) -> Result<kaleidoswap::boltz::BoltzApiClientV2, JsValue> {
         kaleidoswap::boltz::BoltzApiClientV2::new(
             self.boltz_base_url.clone(),
             self.boltz_timeout_secs.map(std::time::Duration::from_secs),
         )
+        .map_err(core_err)
     }
 }
 
@@ -2095,7 +2074,7 @@ impl SwapScript {
         let preimage_hex = str_arg(preimage_hex, "preimageHex")?;
         let p: TxParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
         let tx_params = SwapTransactionParams {
             keys: p.keypair()?,
@@ -2140,7 +2119,7 @@ impl SwapScript {
             .ok_or_else(|| arg_err("feeOutputSat must be a positive bigint"))?;
         let p: TxParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
         let tx_params = SwapTransactionParams {
             keys: p.keypair()?,
@@ -2200,7 +2179,7 @@ impl SwapScript {
             ));
         }
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
         let keys = p.keypair()?;
         let refund_keys = TxParams::keypair_from(&refund_keys_secret_hex, "refundKeysSecretHex")?;
@@ -2231,7 +2210,7 @@ impl SwapScript {
     pub async fn construct_refund(&self, params: JsValue) -> Result<BtcLikeTransaction, JsValue> {
         let p: TxParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let tx_params = SwapTransactionParams {
             keys: p.keypair()?,
             output_address: p.output_address.clone(),
@@ -2284,7 +2263,7 @@ impl SwapScript {
     ) -> Result<PreparedLiquidSpend, JsValue> {
         let p: LiquidPsetParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let options = p.options()?;
         let prepared = self
             .inner
@@ -2310,7 +2289,7 @@ impl SwapScript {
     ) -> Result<PreparedLiquidSpend, JsValue> {
         let p: LiquidPsetParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let options = p.options()?;
         let prepared = self
             .inner
@@ -2346,7 +2325,8 @@ impl SwapScript {
         let boltz = BoltzApiClientV2::new(
             p.boltz_base_url,
             p.boltz_timeout_secs.map(std::time::Duration::from_secs),
-        );
+        )
+        .map_err(core_err)?;
         let lockup_tx = CoreBtcLikeTransaction::from_hex_bitcoin(&p.lockup_tx_hex)
             .map_err(core_err)?
             .as_bitcoin()
@@ -2520,7 +2500,7 @@ impl PreparedLiquidSpend {
 
     /// Validate the funded PSET and add only the swap input's claim witness.
     #[wasm_bindgen(js_name = finalizeClaim)]
-    pub fn finalize_claim(
+    pub async fn finalize_claim(
         &self,
         funded_pset: JsValue,
         keys_secret_hex: StringArg,
@@ -2535,6 +2515,7 @@ impl PreparedLiquidSpend {
         let tx = self
             .inner
             .finalize_claim(funded, &keys, &preimage)
+            .await
             .map_err(core_err)?;
         Ok(BtcLikeTransaction {
             inner: CoreBtcLikeTransaction::liquid(tx),
@@ -2713,9 +2694,8 @@ impl BoltzWsApi {
     }
 
     /// Stop `runWsLoop`: close the socket and stop reconnecting. Its promise
-    /// then resolves. `free()` cannot do this while the loop runs, because
-    /// the loop holds the stream too; without `close()` a Node process
-    /// watching a swap never exits. A closed stream stays closed.
+    /// then resolves. Freeing the final stream object also stops the loop. A
+    /// closed stream stays closed.
     #[wasm_bindgen(js_name = close)]
     pub async fn shutdown(&self) {
         self.inner.shutdown().await
@@ -2761,10 +2741,30 @@ pub fn validate_reverse_timeout_headroom(
         .map_err(core_err)
 }
 
+/// Refuse to fund a submarine swap whose refund timeout has passed at
+/// `currentHeight` or, on mainnet, lies more than fourteen days ahead: the
+/// lockup is ours again only at that timeout. `chain` is `"bitcoin"` or
+/// `"liquid"`; `currentHeight` is that chain's tip from a trusted source.
+#[wasm_bindgen(js_name = validateSubmarineRefundTimeout)]
+pub fn validate_submarine_refund_timeout(
+    response: CreateSubmarineResponseJs,
+    network: StringArg,
+    chain: StringArg,
+    current_height: u32,
+) -> Result<(), JsValue> {
+    let response: CreateSubmarineResponse = from_js(response.into())?;
+    let network = str_arg(network, "network")?;
+    let chain = build_chain(&str_arg(chain, "chain")?, &network)?;
+    response
+        .validate_refund_timeout(chain, current_height)
+        .map_err(core_err)
+}
+
 /// Refuse to fund a chain swap whose claim leg (`toChain`, the server's lock)
 /// is within `minClaimHeadroomBlocks` of its timeout at `toHeight`, or whose
-/// lockup leg on `fromChain` does not outlast it. `fromChain`/`toChain` are
-/// `"bitcoin"` or `"liquid"`; both heights come from trusted chain sources.
+/// lockup leg on `fromChain` does not outlast it or, on mainnet, times out
+/// more than fourteen days ahead. `fromChain`/`toChain` are `"bitcoin"` or
+/// `"liquid"`; both heights come from trusted chain sources.
 #[wasm_bindgen(js_name = validateChainTimeoutHeadroom)]
 pub fn validate_chain_timeout_headroom(
     response: CreateChainResponseJs,
@@ -2796,8 +2796,9 @@ pub fn validate_chain_timeout_headroom(
 // carries values across the boundary.
 //
 // The store and the signer are JS objects the application provides:
-//   store  = { get(id) -> record | undefined, put(record), list() -> record[],
-//              nextIndex() -> bigint | number }   (each may return a Promise)
+//   store  = { get(id) -> record | undefined, create(record) -> boolean,
+//              put(record), list() -> record[], nextIndex() -> bigint | number }
+//              (each may return a Promise)
 //   signer = { publicKey(index) -> hex, derivePreimage(index) -> { preimage },
 //              signSchnorr(index, sighash) -> hex,
 //              musigNonce(index, session) -> hex,
@@ -2872,6 +2873,14 @@ impl hl::SwapStore for JsStore {
             return Ok(None);
         }
         record_from_plain(out).map(Some).map_err(hl_store_err)
+    }
+    async fn create(&self, record: &hl::SwapRecord) -> Result<bool, hl::SwapError> {
+        let value = plain_record(record).map_err(hl_store_err)?;
+        let out = call_js(&self.0 .0, "create", &[value])
+            .await
+            .map_err(hl_store_err)?;
+        out.as_bool()
+            .ok_or_else(|| hl_store_err("create() must return a boolean"))
     }
     async fn put(&self, record: &hl::SwapRecord) -> Result<(), hl::SwapError> {
         let value = plain_record(record).map_err(hl_store_err)?;
@@ -3093,7 +3102,7 @@ impl KaleidoSwap {
             .map_err(|_| arg_err("options.signer is required"))?;
         if !store.is_object() {
             return Err(arg_err(
-                "options.store must be an object with get/put/list/nextIndex",
+                "options.store must be an object with get/create/put/list/nextIndex",
             ));
         }
         if !signer.is_object() {

@@ -1,4 +1,5 @@
 use crate::error::Error;
+use crate::util::response_body;
 use bitcoin::hashes::Hash;
 use lightning_invoice::Bolt11Invoice;
 use lnurl::lightning_address::LightningAddress;
@@ -6,6 +7,11 @@ use lnurl::withdraw::WithdrawalResponse;
 use lnurl::{lnurl::LnUrl, LnUrlResponse};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
+
+/// LNURL replies are small JSON documents containing metadata, callbacks or
+/// one invoice. Leave ample room for metadata while keeping transport memory
+/// independent of the remote response size.
+const LNURL_RESPONSE_BODY_LIMIT: usize = 64 * 1024;
 
 /// Keep a genuine transport failure typed as [`Error::HTTP`], so the cause
 /// under it survives, and do not claim the label for the rest.
@@ -279,7 +285,7 @@ impl LnurlHttp {
         if !status.is_success() {
             return Err(Error::HTTPStatusNotSuccess(status, serde_json::Value::Null));
         }
-        Ok(response.text().await?)
+        response_body::reqwest_text(response, LNURL_RESPONSE_BODY_LIMIT, "LNURL").await
     }
 
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -332,11 +338,7 @@ impl LnurlHttp {
                 serde_json::Value::Null,
             ));
         }
-        JsFuture::from(response.text().map_err(failure)?)
-            .await
-            .map_err(failure)?
-            .as_string()
-            .ok_or_else(|| Error::Protocol("LNURL body is not text".into()))
+        response_body::browser_text(&response, LNURL_RESPONSE_BODY_LIMIT, "LNURL", failure).await
     }
 }
 
@@ -364,7 +366,21 @@ pub async fn fetch_invoice_with_options(
     amount_msats: u64,
     options: &LnurlOptions,
 ) -> Result<String, Error> {
-    fetch_invoice_with_http(address, amount_msats, &LnurlHttp::new(options)?).await
+    let invoice = fetch_invoice_with_http(address, amount_msats, &LnurlHttp::new(options)?).await?;
+    ensure_unexpired(&invoice, crate::util::unix_now())?;
+    Ok(invoice)
+}
+
+/// A provider must answer with an invoice that can still be paid at `now`,
+/// Unix seconds.
+fn ensure_unexpired(invoice: &str, now: u64) -> Result<(), Error> {
+    let invoice = Bolt11Invoice::from_str(invoice).map_err(Error::Bolt11)?;
+    if invoice.expires_at().is_some_and(|at| at.as_secs() <= now) {
+        return Err(Error::Protocol(
+            "LNURL provider returned an expired invoice".into(),
+        ));
+    }
+    Ok(())
 }
 
 async fn fetch_invoice_with_http(
@@ -534,6 +550,24 @@ mod tests {
             allow_private_hosts,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn an_expired_invoice_is_refused() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/lnurl-v1/invoice.json"))
+                .unwrap();
+        let invoice = fixture["invoice"].as_str().unwrap();
+        let expires_at = Bolt11Invoice::from_str(invoice)
+            .unwrap()
+            .expires_at()
+            .unwrap()
+            .as_secs();
+        assert!(ensure_unexpired(invoice, expires_at - 1).is_ok());
+        assert!(ensure_unexpired(invoice, expires_at)
+            .unwrap_err()
+            .message()
+            .contains("expired"));
     }
 
     #[test]
