@@ -21,7 +21,7 @@ All notable changes to this project will be documented in this file.
   a transaction spends.
 - `SwapRestoreType::Unknown` takes a swap type this version does not know, so
   one such entry no longer fails the whole restore. A `match` on the enum needs
-  the new arm.
+  the new arm, and the TypeScript union gains `"unknown"`.
 - Esplora clients follow no redirect, read at most 32 MiB of a response, report
   a failed read with its HTTP status, and check that a transaction is the one
   they asked for. An Esplora URL that redirects must be replaced by its target.
