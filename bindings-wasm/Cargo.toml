@@ -12,7 +12,7 @@ homepage = "https://kaleidoswap.com"
 # runtimes (browser vs native FFI). Build with wasm-pack (see Makefile:
 # `make wasm-pack-build`). Swap types cross to JS as plain JS objects via
 # serde-wasm-bindgen; generated serde-derived DTO declarations are embedded in
-# bindings-wasm/src/lib.rs and re-exported by typescript-sdk/src/index.ts.
+# bindings-wasm/src/ and re-exported by typescript-sdk/src/index.ts.
 [lib]
 crate-type = ["cdylib", "rlib"]
 

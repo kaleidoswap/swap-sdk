@@ -32,6 +32,10 @@ All notable changes to this project will be documented in this file.
   local machine, and no longer logs request headers or bodies. Its
   dependencies move to Flask 3.1.3, flask-cors 6.0.5, requests 2.34.2,
   gunicorn 27.0.1 and Werkzeug 3.1.9.
+- `bindings-wasm` is split into the modules the `bindings` crate uses
+  (`boltz`, `corridor`, `atomic`, `lnurl`, `network`, `swap`, `util`,
+  `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
+  generated JavaScript and TypeScript API is unchanged.
 
 ### Changed — documentation
 
