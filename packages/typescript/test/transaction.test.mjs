@@ -10,7 +10,7 @@ import { BtcLikeTransaction as BrowserTransaction } from "../dist/index.js";
 const fixtures = JSON.parse(
   await readFile(
     new URL(
-      "../../tests/fixtures/transactions-v1/saved-transactions.json",
+      "../../../tests/fixtures/transactions-v1/saved-transactions.json",
       import.meta.url,
     ),
     "utf8",

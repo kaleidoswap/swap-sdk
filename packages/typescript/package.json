@@ -49,7 +49,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kaleidoswap/swap-sdk.git",
-    "directory": "typescript-sdk"
+    "directory": "packages/typescript"
   },
   "homepage": "https://github.com/kaleidoswap/swap-sdk#readme",
   "bugs": {
@@ -63,7 +63,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "vendor:wasm": "rm -rf vendor && mkdir -p vendor && cp ../bindings-wasm/pkg/bindings_wasm.js ../bindings-wasm/pkg/bindings_wasm.d.ts ../bindings-wasm/pkg/bindings_wasm_bg.wasm ../bindings-wasm/pkg/bindings_wasm_bg.wasm.d.ts vendor/",
+    "vendor:wasm": "rm -rf vendor && mkdir -p vendor && cp ../../bindings-wasm/pkg/bindings_wasm.js ../../bindings-wasm/pkg/bindings_wasm.d.ts ../../bindings-wasm/pkg/bindings_wasm_bg.wasm ../../bindings-wasm/pkg/bindings_wasm_bg.wasm.d.ts vendor/",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

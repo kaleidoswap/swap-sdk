@@ -222,7 +222,7 @@ try {
       if (toJson({ amount: 1n }) !== '{"amount":"1"}') {
         throw new Error("bigint JSON encoding failed");
       }
-      const fixtures = ${readFileSync(join(packageRoot, "../tests/fixtures/transactions-v1/saved-transactions.json"), "utf8")};
+      const fixtures = ${readFileSync(join(packageRoot, "../../tests/fixtures/transactions-v1/saved-transactions.json"), "utf8")};
       for (const chain of ["bitcoin", "liquid"]) {
         const tx = BtcLikeTransaction.fromHex(fixtures[chain].hex, chain);
         if (tx.hex() !== fixtures[chain].hex || tx.txid() !== fixtures[chain].txid) {

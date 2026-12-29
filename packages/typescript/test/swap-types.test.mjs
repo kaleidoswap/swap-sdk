@@ -78,7 +78,10 @@ test("maker compatibility gate detects new, removed and mistyped fields", () => 
   );
   const schema = JSON.parse(
     readFileSync(
-      new URL("../../tests/fixtures/maker-swap-schema.json", import.meta.url),
+      new URL(
+        "../../../tests/fixtures/maker-swap-schema.json",
+        import.meta.url,
+      ),
       "utf8",
     ),
   );

@@ -1,7 +1,7 @@
 # Python examples
 
 Two folders, the same examples in every language
-([Rust](../../../examples/README.md), [Python](README.md), [TypeScript](../../../typescript-sdk/examples/README.md),
+([Rust](../../../examples/README.md), [Python](README.md), [TypeScript](../../../packages/typescript/examples/README.md),
 [React Native](../../../packages/react-native/examples/README.md)):
 
 - **`simple/`** uses the high-level `KaleidoSwap` surface: you name what you pay

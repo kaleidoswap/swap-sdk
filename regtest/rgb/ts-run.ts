@@ -5,7 +5,7 @@ import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { createHmac, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { init, SwapClient, SwapMasterKey, SwapScript, type RgbPsbtParams, type ColoredRgbPsbt } from '../../typescript-sdk/dist/index.node.js';
+import { init, SwapClient, SwapMasterKey, SwapScript, type RgbPsbtParams, type ColoredRgbPsbt } from '../../packages/typescript/dist/index.node.js';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 // The report names the commits this run used; checked before anything starts.

@@ -44,9 +44,9 @@ def versions() -> dict[str, str]:
     cargo_lock = load_toml(ROOT / "Cargo.lock")
     python_toml = load_toml(ROOT / "bindings/python/pyproject.toml")
     python_lock = load_toml(ROOT / "bindings/python/uv.lock")
-    with (ROOT / "typescript-sdk/package.json").open(encoding="utf-8") as file:
+    with (ROOT / "packages/typescript/package.json").open(encoding="utf-8") as file:
         typescript_package = json.load(file)
-    with (ROOT / "typescript-sdk/package-lock.json").open(encoding="utf-8") as file:
+    with (ROOT / "packages/typescript/package-lock.json").open(encoding="utf-8") as file:
         typescript_lock = json.load(file)
     with (ROOT / "packages/react-native/package.json").open(encoding="utf-8") as file:
         react_native_package = json.load(file)
@@ -150,7 +150,7 @@ def sync(version: str) -> None:
 
     replace_section_version(ROOT / "Cargo.toml", "package", version)
     replace_section_version(ROOT / "bindings/python/pyproject.toml", "project", version)
-    replace_json_versions(ROOT / "typescript-sdk/package.json", version, 1)
+    replace_json_versions(ROOT / "packages/typescript/package.json", version, 1)
     replace_json_versions(ROOT / "packages/react-native/package.json", version, 1)
 
     # Manifests are the source of truth; every lockfile is regenerated from them
@@ -175,8 +175,8 @@ def sync(version: str) -> None:
             "--no-audit",
             "--no-fund",
         ],
-        ROOT / "typescript-sdk",
-        ROOT / "typescript-sdk/package-lock.json",
+        ROOT / "packages/typescript",
+        ROOT / "packages/typescript/package-lock.json",
     )
     relock(
         [

@@ -372,7 +372,7 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           cache: npm
-          cache-dependency-path: typescript-sdk/package-lock.json
+          cache-dependency-path: packages/typescript/package-lock.json
           node-version: ${{ env.NODE_VERSION }}
       - name: Set up pinned Rust
         run: |
@@ -381,12 +381,12 @@ jobs:
       - name: Install pinned wasm-pack
         run: cargo install wasm-pack --version "${WASM_PACK_VERSION}" --locked
       - name: Install locked TypeScript dependencies
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build fresh WASM bindings
         run: make wasm-pack-build
       - name: Validate TypeScript package
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: |
           npm run typecheck
           npm run lint
@@ -394,21 +394,21 @@ jobs:
           npm test
           npm audit --omit=dev
       - name: Build exact npm tarball
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: |
           mkdir release-dist
           npm pack --json --pack-destination release-dist
       - name: Install exact npm tarball in a clean consumer
         if: ${{ !(inputs.rehearsal && inputs.failure_case == 'npm-smoke') }}
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: node scripts/smoke-package.mjs release-dist/*.tgz
       - name: Install exact npm tarball in a clean browser consumer
         if: ${{ !(inputs.rehearsal && inputs.failure_case == 'npm-smoke') }}
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: node scripts/smoke-browser-package.mjs release-dist/*.tgz
       - name: Exercise a deliberate npm smoke failure
         if: ${{ inputs.rehearsal && inputs.failure_case == 'npm-smoke' }}
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: |
           truncate --size 0 release-dist/*.tgz
           node scripts/smoke-package.mjs release-dist/*.tgz
@@ -417,7 +417,7 @@ jobs:
         with:
           if-no-files-found: error
           name: release-build-npm-package
-          path: typescript-sdk/release-dist/*.tgz
+          path: packages/typescript/release-dist/*.tgz
           retention-days: 7
 
   release-ready:
@@ -476,15 +476,15 @@ jobs:
           cp release-artifacts/*.tar.gz sdist-smoke/
           python3 bindings/python/scripts/smoke_artifact.py sdist --dist sdist-smoke
       - name: Install locked tooling for npm consumer type checks
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm ci --ignore-scripts --no-audit --no-fund
       # By name: the bundle holds two npm tarballs and each smoke test takes
       # exactly one.
       - name: Clean-install exact npm tarball
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: >-
           node scripts/smoke-package.mjs
-          "../release-artifacts/kaleidoswap-${{ needs.preflight.outputs.version }}.tgz"
+          "../../release-artifacts/kaleidoswap-${{ needs.preflight.outputs.version }}.tgz"
       - name: Clean-install exact React Native npm tarball
         working-directory: packages/react-native
         run: >-

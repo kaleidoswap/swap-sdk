@@ -194,7 +194,7 @@ test(
     const vector = JSON.parse(
       await readFile(
         new URL(
-          "../../bindings/tests/fixtures/rgb-spends.json",
+          "../../../bindings/tests/fixtures/rgb-spends.json",
           import.meta.url,
         ),
         "utf8",
@@ -683,7 +683,7 @@ test(
     const load = async (name) =>
       JSON.parse(
         await readFile(
-          new URL(`../../tests/fixtures/lusdt-v1/${name}`, import.meta.url),
+          new URL(`../../../tests/fixtures/lusdt-v1/${name}`, import.meta.url),
           "utf8",
         ),
       );

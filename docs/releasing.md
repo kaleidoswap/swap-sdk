@@ -324,7 +324,7 @@ retire the stored credential.
 4. Set `NPM_PUBLISH_ENABLED=true`.
 
 npm provenance still applies: `publishConfig.provenance` is `true` in
-`typescript-sdk/package.json`, and npm derives provenance from the workflow's
+`packages/typescript/package.json`, and npm derives provenance from the workflow's
 OIDC token independently of how it authenticates. That is the only reason
 `publish-npm` holds `id-token: write`, and the workflow checker asserts the
 linkage — dropping the manifest field fails the gate rather than silently leaving

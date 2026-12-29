@@ -23,7 +23,7 @@ PYTHON_DISTRIBUTION = "kaleidoswap"
 
 # The two npm packages a release publishes: the browser/Node package over the
 # wasm binding, and the React Native package over the UniFFI crate.
-TYPESCRIPT_MANIFEST = "typescript-sdk/package.json"
+TYPESCRIPT_MANIFEST = "packages/typescript/package.json"
 REACT_NATIVE_MANIFEST = "packages/react-native/package.json"
 NPM_PACKAGE_COUNT = 2
 

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { init, SwapClient, SwapMasterKey, SwapScript, type RgbPsbtParams, type ColoredRgbPsbt, getRgbRefundPartialSig } from '../../typescript-sdk/dist/index.node.js';
+import { init, SwapClient, SwapMasterKey, SwapScript, type RgbPsbtParams, type ColoredRgbPsbt, getRgbRefundPartialSig } from '../../packages/typescript/dist/index.node.js';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const maker = 'http://127.0.0.1:29420/v2';
