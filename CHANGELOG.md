@@ -11,6 +11,13 @@ All notable changes to this project will be documented in this file.
   `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
   generated JavaScript and TypeScript API is unchanged.
 
+### Changed — documentation
+
+- `CHANGELOG.md`: the `[0.20.0]` section lists the `pairHash` requirement of
+  the create calls and the `PreparedLiquidSpend::new` change as breaking, says
+  how each binding finalizes a Liquid claim, and gains the status stream and
+  CI workflow entries.
+
 ## [0.20.0] - 2026-12-29
 
 ### BREAKING — swap clients, stores and recovery
@@ -21,8 +28,17 @@ All notable changes to this project will be documented in this file.
 - Custom swap stores must implement atomic create-if-absent. Restoration
   checks the configured maker and network. Recovery proofs now use the v2
   transcript with the canonical maker API base and require a compatible maker.
-- Finalizing a prepared Liquid claim is asynchronous and rechecks the chain
-  before consuming the prepared claim.
+- TypeScript, Python and React Native: creating a swap with a `pairHash`
+  (`pair_hash`) requires that the same client instance has read that pair card
+  before, with its call for the submarine, reverse or chain pairs. The create
+  calls no longer fetch the card to check the hash, and return an error when
+  the client has not read it. Creating without a `pairHash` is unchanged.
+- Finalizing a prepared Liquid claim rechecks the chain before consuming the
+  prepared claim. `finalize_claim` is `async` in Rust and `finalizeClaim`
+  returns a promise in TypeScript. In Python and React Native it stays a
+  synchronous call, which now blocks on that network read.
+- Rust: `PreparedLiquidSpend::new` builds refunds only and returns an error for
+  `SwapTxKind::Claim`. Prepare a claim with `SwapScript::prepare_liquid_claim`.
 - `SwapFlows::sign_claim` takes a `ClaimAttempt` instead of a fee rate.
 - `SwapFlows` requires `lockup_outputs`, and `AddressSpend` lists the outputs
   a transaction spends.
@@ -121,6 +137,9 @@ All notable changes to this project will be documented in this file.
   client's latest read of the pair. The client keeps the 256 most recently
   served cards of each route. Lightning send quotes are checked against the
   requested invoice and amount.
+- Rust and TypeScript: dropping the last handle of a status stream
+  (`BoltzWsApi`, `SwapWsApi` in TypeScript), or freeing it with `free()`, stops
+  its running loop. Before, only `shutdown()` / `close()` did.
 - Maker requests have a deadline of 60 seconds when the caller sets none
   (`boltz::DEFAULT_MAKER_TIMEOUT`).
 - `CreateChainResponse::validate_amounts` checks the lockup leg's `bip21`, as
@@ -142,6 +161,9 @@ All notable changes to this project will be documented in this file.
   that `trunk` requires did not pass (`scripts/check_commit_checks.py`). A
   rehearsal runs the same read against the `trunk` tip without failing on
   it.
+- CI: the build, lint and test workflows pin their actions to commits and run
+  with a read-only token, and Dependabot proposes weekly updates for the
+  GitHub Actions, Cargo and npm dependencies.
 - The regtest test relay (`regtest/proxy`) listens on loopback, relays only to
   the regtest bitcoind, elementsd and LND, answers only pages served from the
   local machine, and no longer logs request headers or bodies. Its
