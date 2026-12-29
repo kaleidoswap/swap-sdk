@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/release.yaml"
 BUILD_WORKFLOW = ROOT / ".github/workflows/release-build.yaml"
 REHEARSAL_WORKFLOW = ROOT / ".github/workflows/release-rehearsal.yaml"
@@ -65,8 +65,8 @@ BUILD_REQUIRED = (
     "release-build-react-native-package",
     "release-build-react-native-archives",
     "release-bundle-${{ env.RELEASE_ID }}",
-    "scripts/assemble_release.py",
-    "scripts/verify_release_bundle.py",
+    "scripts/release/assemble_release.py",
+    "scripts/release/verify_release_bundle.py",
     "SHA256SUMS",
     "release.spdx.json",
 )
@@ -81,11 +81,11 @@ WAIT_FOR_RELEASE = (
     'select(.state == "uploaded")',
     'expected="$(ls release-artifacts | sort)"',
     # A token or permission problem fails at once instead of waiting out the
-    # budget, as scripts/download_published_artifacts.py does.
+    # budget, as scripts/release/download_published_artifacts.py does.
     '*"(HTTP 401)"* | *"(HTTP 403)"*)',
 )
 
-# Read from the environment by scripts/check_registry_availability.py. Every
+# Read from the environment by scripts/release/check_registry_availability.py. Every
 # workflow that invokes it must declare all three.
 REGISTRY_FLAGS = (
     "NPM_PUBLISH_ENABLED",
@@ -456,7 +456,7 @@ def validate(
     for snippet in (
         'test "${NPM_PUBLISH_ENABLED}" = "true"',
         'case "${PYPI_PUBLISH_ENABLED}" in',
-        "scripts/release_notes.py",
+        "scripts/release/release_notes.py",
     ):
         if snippet not in activation_job:
             raise ValueError(f"release activation is missing {snippet!r}")
@@ -469,7 +469,7 @@ def validate(
             raise ValueError(
                 f"{name} verifier must depend on release-ready and its publisher"
             )
-        if "scripts/download_published_artifacts.py" not in job:
+        if "scripts/release/download_published_artifacts.py" not in job:
             raise ValueError(f"{name} verifier must download registry artifacts")
         if smoke not in job:
             raise ValueError(f"{name} verifier must run a clean-consumer smoke test")
@@ -533,7 +533,7 @@ def validate(
         raise ValueError("production GitHub release must not remain a draft")
     if "--notes-file release-notes.md" not in release_job:
         raise ValueError("GitHub release must use the finalized changelog")
-    if "scripts/verify_release_bundle.py" not in release_job:
+    if "scripts/release/verify_release_bundle.py" not in release_job:
         raise ValueError("GitHub release must verify the sealed bundle")
     registry_job = jobs["registry-publish-complete"]
     for dependency in (
@@ -631,7 +631,7 @@ def validate(
         "if: ${{ inputs.rehearsal }}",
         "- preflight",
         "- release-ready",
-        "scripts/verify_release_bundle.py",
+        "scripts/release/verify_release_bundle.py",
         '--commit "${{ needs.preflight.outputs.commit }}"',
     ):
         if snippet not in rehearsal_job:
@@ -663,7 +663,7 @@ def validate(
             "release rehearsal must not hardcode a version; leave release_tag "
             "empty so preflight derives it from the committed manifests"
         )
-    if "scripts/release_version.py current" not in build_contents:
+    if "scripts/release/release_version.py current" not in build_contents:
         raise ValueError("rehearsal preflight must derive its tag from manifests")
     if "--flags-only" not in build_contents:
         raise ValueError(

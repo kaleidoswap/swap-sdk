@@ -4,9 +4,9 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location(
-    "check_commit_checks", ROOT / "scripts/check_commit_checks.py"
+    "check_commit_checks", ROOT / "scripts/release/check_commit_checks.py"
 )
 checks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checks)

@@ -57,6 +57,12 @@ not necessarily part of this SDK.
   lose their numbers (`01-pairs.ts` is `pairs.ts`), `corridor_quote` is `corridor`
   and `rgb_spend` is `rgb_htlc`. `make check-binding-parity` fails when the sets
   differ.
+- Repository layout, with no change to any package: the RGB regtest harness moved
+  from `examples/rgb-regtest` to `regtest/rgb`; the manual probes `signet_smoke`,
+  `kaleido_attribution_probe` and `multiout_battletest` moved to
+  `examples/probes`, and still run by the same name; `scripts/` is split into
+  `scripts/release` and `scripts/checks`; the React Native example helper
+  `simple/kaleido.ts` is `simple/common.ts`.
 
 ### Deprecated
 

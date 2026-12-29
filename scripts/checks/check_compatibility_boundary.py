@@ -19,7 +19,7 @@ import sys
 
 from check_binding_parity import ALIASES, WASM_DIR, UNIFFI_DIR, exports
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / "tests/fixtures/maker-compatibility-routes.json"
 REPOSITORY = "kaleidoswap/kaleidoswap-maker-rs"
 ROUTER = "crates/maker-api/src/lib.rs"

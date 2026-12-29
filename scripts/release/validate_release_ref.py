@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def git(*args: str) -> str:
@@ -24,7 +24,7 @@ def git(*args: str) -> str:
 
 def validate_tag(tag: str) -> None:
     subprocess.run(
-        [sys.executable, ROOT / "scripts/release_version.py", "validate-tag", tag],
+        [sys.executable, ROOT / "scripts/release/release_version.py", "validate-tag", tag],
         cwd=ROOT,
         check=True,
     )

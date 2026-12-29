@@ -9,7 +9,7 @@ per example; support files named `common` are not examples.
 import pathlib
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 LANGUAGES = {
     "Rust": ("examples", ".rs"),
     "Python": ("bindings/python/examples", ".py"),

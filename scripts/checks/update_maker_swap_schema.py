@@ -4,7 +4,7 @@
 # ///
 """Refresh/check the authenticated maker schema used by SDK compatibility CI.
 
-Run with `uv run scripts/update_maker_swap_schema.py [--check] [--revision REF]`.
+Run with `uv run scripts/checks/update_maker_swap_schema.py [--check] [--revision REF]`.
 `gh` must authenticate an account/token with read access to the maker repo.
 """
 
@@ -17,7 +17,7 @@ import yaml
 
 REPOSITORY = "kaleidoswap/kaleidoswap-maker-rs"
 DESTINATION = (
-    Path(__file__).resolve().parents[1] / "tests/fixtures/maker-swap-schema.json"
+    Path(__file__).resolve().parents[2] / "tests/fixtures/maker-swap-schema.json"
 )
 PATHS = {
     "/v2/swap/submarine",

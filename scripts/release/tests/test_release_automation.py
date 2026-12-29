@@ -15,15 +15,15 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 # Scripts import their shared release_metadata module the way they do when run
 # directly (sys.path[0] == scripts/); spec_from_file_location does not set that.
-if str(ROOT / "scripts") not in sys.path:
-    sys.path.insert(0, str(ROOT / "scripts"))
+if str(ROOT / "scripts/release") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts/release"))
 
 
 def load_script(name: str):
-    path = ROOT / "scripts" / f"{name}.py"
+    path = ROOT / "scripts/release" / f"{name}.py"
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1510,7 +1510,7 @@ class WorkflowInvariantTests(unittest.TestCase):
     def test_registry_download_verification_is_required(self) -> None:
         contents = (ROOT / ".github/workflows/release.yaml").read_text()
         changed = contents.replace(
-            "scripts/download_published_artifacts.py",
+            "scripts/release/download_published_artifacts.py",
             "scripts/omitted_registry_verifier.py",
         )
         with self.assertRaisesRegex(ValueError, "must download registry artifacts"):
@@ -1616,7 +1616,7 @@ class WorkflowInvariantTests(unittest.TestCase):
             (ROOT / ".github/workflows/release.yaml")
             .read_text()
             .replace(
-                "scripts/verify_release_bundle.py",
+                "scripts/release/verify_release_bundle.py",
                 "scripts/omitted_bundle_verifier.py",
             )
         )

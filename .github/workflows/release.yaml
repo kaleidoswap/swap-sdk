@@ -32,7 +32,7 @@ jobs:
             true|false) ;;
             *) exit 1 ;;
           esac
-          python3 scripts/release_notes.py "${GITHUB_REF_NAME#v}" >/dev/null
+          python3 scripts/release/release_notes.py "${GITHUB_REF_NAME#v}" >/dev/null
 
   release-ready:
     name: Build and validate exact release bundle
@@ -142,7 +142,7 @@ jobs:
       # and dies with code 128, after PyPI has already published.
       #
       # Two packages, named rather than globbed: `npm publish` takes one
-      # tarball, and the names are the ones scripts/release_metadata.py derives
+      # tarball, and the names are the ones scripts/release/release_metadata.py derives
       # from each package.json. The browser package goes first; the React Native
       # package's install path depends on the GitHub release, not on it.
       - name: Publish the exact validated npm tarballs
@@ -271,7 +271,7 @@ jobs:
           path: release-artifacts
       - name: Download and hash-match both published npm tarballs
         run: >-
-          python3 scripts/download_published_artifacts.py
+          python3 scripts/release/download_published_artifacts.py
           release-artifacts registry-npm
           --version "${{ needs.release-ready.outputs.version }}"
           --npm
@@ -331,7 +331,7 @@ jobs:
           path: release-artifacts
       - name: Verify PyPI inventory and download smoke artifacts
         run: >-
-          python3 scripts/download_published_artifacts.py
+          python3 scripts/release/download_published_artifacts.py
           release-artifacts registry-python
           --version "${{ needs.release-ready.outputs.version }}"
           --pypi
@@ -407,7 +407,7 @@ jobs:
           path: release-artifacts
       - name: Verify the sealed bundle against its manifest, checksums, and SBOM
         run: >-
-          python3 scripts/verify_release_bundle.py release-artifacts
+          python3 scripts/release/verify_release_bundle.py release-artifacts
           --version "${{ needs.release-ready.outputs.version }}"
           --tag "${{ needs.release-ready.outputs.tag }}"
           --commit "${{ needs.release-ready.outputs.commit }}"
@@ -422,7 +422,7 @@ jobs:
           fi
       - name: Extract finalized changelog notes
         run: >-
-          python3 scripts/release_notes.py
+          python3 scripts/release/release_notes.py
           "${{ needs.release-ready.outputs.version }}" > release-notes.md
       - name: Publish GitHub release from validated artifacts
         env:

@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 WASM_DIR = ROOT / "bindings-wasm/src"
 UNIFFI_DIR = ROOT / "bindings/src"
 

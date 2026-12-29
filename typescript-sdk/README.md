@@ -1046,8 +1046,8 @@ as BOLT12 offer creation and legacy flat/Arkade chain responses.
 Maintainers with access to the maker source can refresh or check the snapshot:
 
 ```bash
-uv run scripts/update_maker_swap_schema.py --check
-uv run scripts/update_maker_swap_schema.py --revision main
+uv run scripts/checks/update_maker_swap_schema.py --check
+uv run scripts/checks/update_maker_swap_schema.py --revision main
 node typescript-sdk/scripts/check-swap-schema.mjs
 ```
 

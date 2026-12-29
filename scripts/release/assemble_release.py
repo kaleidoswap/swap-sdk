@@ -173,7 +173,7 @@ def write_release_metadata(
         ),
         "creationInfo": {
             "created": created,
-            "creators": ["Tool: kaleidoswap/scripts/assemble_release.py"],
+            "creators": ["Tool: kaleidoswap/scripts/release/assemble_release.py"],
         },
         "files": files,
         "relationships": [

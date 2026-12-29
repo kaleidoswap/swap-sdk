@@ -26,4 +26,4 @@ jobs:
           GH_TOKEN: ${{ secrets.MAKER_SCHEMA_READ_TOKEN }}
         run: |
           test -n "$GH_TOKEN" || { echo "Configure read-only maker Contents access in MAKER_SCHEMA_READ_TOKEN"; exit 1; }
-          uv run scripts/update_maker_swap_schema.py --check
+          uv run scripts/checks/update_maker_swap_schema.py --check

@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts/checks"))
 import check_compatibility_boundary as boundary  # noqa: E402
 
 
@@ -222,7 +222,7 @@ fn admin_routes() {
             result = subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "scripts/check_compatibility_boundary.py"),
+                    str(ROOT / "scripts/checks/check_compatibility_boundary.py"),
                     "--maker-router",
                     str(router),
                 ],
