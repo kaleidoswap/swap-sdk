@@ -90,6 +90,13 @@ fn rgb() {
     run_test("tests/bindings/rgb.py");
 }
 
+/// On-chain RGB swaps, by their name and by the deprecated one.
+#[test]
+#[serial]
+fn rgb_onchain() {
+    run_test("tests/bindings/rgb_onchain.py");
+}
+
 /// L-USDT asset pinning against a local HTTP stub, without regtest daemons.
 #[test]
 #[serial]

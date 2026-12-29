@@ -912,7 +912,7 @@ export class IntentsCorridor {
 }
 
 // ---------------------------------------------------------------------------
-// Atomic BTC L1 <-> USDT-RGB L1 swaps — the maker's `/v2/swap/atomic` wire.
+// On-chain BTC <-> USDT-RGB swaps — the maker's `/v2/swap/atomic` wire.
 //
 // One transaction moves both legs: no HTLC and no refund. The SDK quotes,
 // verifies and tracks; the wallet's rgb-lib accepts the offer
@@ -923,21 +923,21 @@ export class IntentsCorridor {
 // ---------------------------------------------------------------------------
 
 /** Send BTC, receive USDT-RGB. */
-export const ATOMIC_BTC_TO_USDT_RGB = "BTC@L1/USDT-RGB@L1";
+export const RGB_ONCHAIN_BTC_TO_USDT_RGB = "BTC@L1/USDT-RGB@L1";
 /** Send USDT-RGB, receive BTC. */
-export const ATOMIC_USDT_RGB_TO_BTC = "USDT-RGB@L1/BTC@L1";
+export const RGB_ONCHAIN_USDT_RGB_TO_BTC = "USDT-RGB@L1/BTC@L1";
 
-export type AtomicPairName =
-  typeof ATOMIC_BTC_TO_USDT_RGB | typeof ATOMIC_USDT_RGB_TO_BTC;
+export type RgbOnchainPairName =
+  typeof RGB_ONCHAIN_BTC_TO_USDT_RGB | typeof RGB_ONCHAIN_USDT_RGB_TO_BTC;
 
 /** Which amount of a quote request is fixed: what the taker sends or receives. */
-export type AtomicAmountDirection = "from" | "to";
+export type RgbOnchainAmountDirection = "from" | "to";
 
-export interface AtomicQuoteRequest {
-  pair: AtomicPairName;
+export interface RgbOnchainQuoteRequest {
+  pair: RgbOnchainPairName;
   /** Sats for BTC, the RGB contract's smallest unit for the asset. */
   amount: bigint;
-  direction?: AtomicAmountDirection;
+  direction?: RgbOnchainAmountDirection;
 }
 
 /** What the caller expects of a quote, beyond what it asked for. */
@@ -948,7 +948,7 @@ export interface AtomicQuoteRequest {
  * sats for BTC, and the RGB contract's smallest unit for USDT-RGB, which has
  * 6 decimals (1 USDT = `1_000_000n`). Never the pair card's display units.
  */
-export interface AtomicQuoteExpectations {
+export interface RgbOnchainQuoteExpectations {
   /** The USDT-RGB contract id the wallet trades. */
   assetId: string;
   /** rgb-lib's `BitcoinNetwork` of the wallet, e.g. `"Regtest"`, `"Signet"`. */
@@ -979,16 +979,16 @@ export interface AtomicQuoteExpectations {
 }
 
 /** A coin an rgb-lib swap message spends. */
-export interface AtomicOutpoint {
+export interface RgbOnchainOutpoint {
   txid: string;
   vout: number;
 }
 
 /** A quote that passed verification. */
-export interface AtomicQuote {
+export interface RgbOnchainQuote {
   id: string;
-  pair: AtomicPairName;
-  direction: AtomicAmountDirection;
+  pair: RgbOnchainPairName;
+  direction: RgbOnchainAmountDirection;
   /** What the taker sends. */
   fromAmount: bigint;
   /** What the taker receives, net of the maker's fee. */
@@ -1006,7 +1006,7 @@ export interface AtomicQuote {
   offer: string;
 }
 
-export interface AtomicProposal {
+export interface RgbOnchainProposal {
   id: string;
   status: string;
   /** rgb-lib `OnchainSwapProposal` JSON, for `complete_swap_proposal`. */
@@ -1015,10 +1015,10 @@ export interface AtomicProposal {
    * The coins the proposal says are the maker's. None of them is one of the
    * `walletOutpoints` passed to `request`, and none repeats.
    */
-  makerInputs: AtomicOutpoint[];
+  makerInputs: RgbOnchainOutpoint[];
 }
 
-export interface AtomicCompletion {
+export interface RgbOnchainCompletion {
   id: string;
   status: string;
   txid: string;
@@ -1026,7 +1026,7 @@ export interface AtomicCompletion {
   completion: string;
 }
 
-export type AtomicSwapState =
+export type RgbOnchainSwapState =
   | "swap.created"
   | "swap.requested"
   | "transaction.proposed"
@@ -1038,17 +1038,18 @@ export type AtomicSwapState =
   | "transaction.failed";
 
 /** No update follows these; `transaction.claimed` is the success. */
-export const ATOMIC_TERMINAL_STATES: ReadonlySet<AtomicSwapState> = new Set([
-  "transaction.claimed",
-  "swap.expired",
-  "swap.cancelled",
-  "transaction.failed",
-]);
+export const RGB_ONCHAIN_TERMINAL_STATES: ReadonlySet<RgbOnchainSwapState> =
+  new Set([
+    "transaction.claimed",
+    "swap.expired",
+    "swap.cancelled",
+    "transaction.failed",
+  ]);
 
-export interface AtomicSwapStatus {
+export interface RgbOnchainSwapStatus {
   id: string;
-  pair: AtomicPairName;
-  status: AtomicSwapState;
+  pair: RgbOnchainPairName;
+  status: RgbOnchainSwapState;
   /** The maker's internal state, for diagnostics. */
   state: string;
   fromAmount: bigint;
@@ -1062,7 +1063,7 @@ export interface AtomicSwapStatus {
   createdAt: bigint;
 }
 
-export interface AtomicPairCard {
+export interface RgbOnchainPairCard {
   hash: string;
   rate: number;
   limits: { minimal: bigint; maximal: bigint };
@@ -1070,37 +1071,40 @@ export interface AtomicPairCard {
 }
 
 /** from currency -> to currency -> card; empty while the maker is halted. */
-export type AtomicPairs = Record<string, Record<string, AtomicPairCard>>;
+export type RgbOnchainPairs = Record<
+  string,
+  Record<string, RgbOnchainPairCard>
+>;
 
-export interface AtomicTrackOptions {
+export interface RgbOnchainTrackOptions {
   /** Delay between status reads. Default 5 s. */
   intervalMs?: number;
   /** Called with every status read, before the terminal check. */
-  onStatus?: (status: AtomicSwapStatus) => void;
+  onStatus?: (status: RgbOnchainSwapStatus) => void;
   signal?: AbortSignal;
 }
 
 /**
- * Typed façade over a {@link SwapClient}'s atomic-swap methods.
+ * Typed façade over a {@link SwapClient}'s on-chain RGB swap methods.
  *
  * ```ts
- * const atomic = new AtomicSwaps(SwapClient.forNetwork("regtest"));
- * const quote = await atomic.quote(
- *   { pair: ATOMIC_BTC_TO_USDT_RGB, amount: 100_000n },
+ * const onchain = new RgbOnchainSwaps(SwapClient.forNetwork("regtest"));
+ * const quote = await onchain.quote(
+ *   { pair: RGB_ONCHAIN_BTC_TO_USDT_RGB, amount: 100_000n },
  *   { assetId: USDT_CONTRACT, bitcoinNetwork: "Regtest", maxNetworkFeeSat: 5_000n },
  * );
  * const request = wallet.acceptSwapOffer(quote.offer);        // rgb-lib
- * const { proposal } = await atomic.request(quote.id, request);
+ * const { proposal } = await onchain.request(quote.id, request);
  * const completion = wallet.completeSwapProposal(proposal);   // rgb-lib
- * const done = await atomic.complete(quote.id, completion);
- * const final = await atomic.track(quote.id);
+ * const done = await onchain.complete(quote.id, completion);
+ * const final = await onchain.track(quote.id);
  * ```
  */
-export class AtomicSwaps {
+export class RgbOnchainSwaps {
   constructor(private readonly client: WasmSwapClient) {}
 
-  pairs(): Promise<AtomicPairs> {
-    return this.client.atomicPairs() as Promise<AtomicPairs>;
+  pairs(): Promise<RgbOnchainPairs> {
+    return this.client.rgbOnchainPairs() as Promise<RgbOnchainPairs>;
   }
 
   /**
@@ -1110,15 +1114,15 @@ export class AtomicSwaps {
    * code `Protocol` otherwise; never hand an unverified offer to the wallet.
    */
   quote(
-    request: AtomicQuoteRequest,
-    expectations: AtomicQuoteExpectations,
+    request: RgbOnchainQuoteRequest,
+    expectations: RgbOnchainQuoteExpectations,
     nowSecs: bigint = BigInt(Math.floor(Date.now() / 1000)),
-  ): Promise<AtomicQuote> {
-    return this.client.atomicQuote(
+  ): Promise<RgbOnchainQuote> {
+    return this.client.rgbOnchainQuote(
       { direction: "from", ...request },
       expectations,
       nowSecs,
-    ) as Promise<AtomicQuote>;
+    ) as Promise<RgbOnchainQuote>;
   }
 
   /**
@@ -1134,38 +1138,41 @@ export class AtomicSwaps {
   request(
     swapId: string,
     requestJson: string,
-    walletOutpoints: readonly AtomicOutpoint[],
-  ): Promise<AtomicProposal> {
-    return this.client.atomicRequest(
+    walletOutpoints: readonly RgbOnchainOutpoint[],
+  ): Promise<RgbOnchainProposal> {
+    return this.client.rgbOnchainRequest(
       swapId,
       requestJson,
       walletOutpoints,
-    ) as Promise<AtomicProposal>;
+    ) as Promise<RgbOnchainProposal>;
   }
 
   /** Post the wallet's signed `OnchainSwapCompletion` JSON. The maker signs
    * last and broadcasts; the answer is checked to be the signed transaction. */
-  complete(swapId: string, completionJson: string): Promise<AtomicCompletion> {
-    return this.client.atomicComplete(
+  complete(
+    swapId: string,
+    completionJson: string,
+  ): Promise<RgbOnchainCompletion> {
+    return this.client.rgbOnchainComplete(
       swapId,
       completionJson,
-    ) as Promise<AtomicCompletion>;
+    ) as Promise<RgbOnchainCompletion>;
   }
 
-  status(swapId: string): Promise<AtomicSwapStatus> {
-    return this.client.atomicSwap(swapId) as Promise<AtomicSwapStatus>;
+  status(swapId: string): Promise<RgbOnchainSwapStatus> {
+    return this.client.rgbOnchainSwap(swapId) as Promise<RgbOnchainSwapStatus>;
   }
 
   /** Poll {@link status} until a terminal state, and resolve with it. */
   async track(
     swapId: string,
-    { intervalMs = 5_000, onStatus, signal }: AtomicTrackOptions = {},
-  ): Promise<AtomicSwapStatus> {
+    { intervalMs = 5_000, onStatus, signal }: RgbOnchainTrackOptions = {},
+  ): Promise<RgbOnchainSwapStatus> {
     for (;;) {
       signal?.throwIfAborted();
       const status = await this.status(swapId);
       onStatus?.(status);
-      if (ATOMIC_TERMINAL_STATES.has(status.status)) return status;
+      if (RGB_ONCHAIN_TERMINAL_STATES.has(status.status)) return status;
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(resolve, intervalMs);
         signal?.addEventListener(
@@ -1180,6 +1187,47 @@ export class AtomicSwaps {
     }
   }
 }
+
+// The names these had before 0.21.0. Every swap in this SDK is atomic, so
+// `Atomic` did not say which kind they were.
+export {
+  /** @deprecated Renamed to {@link RGB_ONCHAIN_BTC_TO_USDT_RGB}. */
+  RGB_ONCHAIN_BTC_TO_USDT_RGB as ATOMIC_BTC_TO_USDT_RGB,
+  /** @deprecated Renamed to {@link RGB_ONCHAIN_TERMINAL_STATES}. */
+  RGB_ONCHAIN_TERMINAL_STATES as ATOMIC_TERMINAL_STATES,
+  /** @deprecated Renamed to {@link RGB_ONCHAIN_USDT_RGB_TO_BTC}. */
+  RGB_ONCHAIN_USDT_RGB_TO_BTC as ATOMIC_USDT_RGB_TO_BTC,
+  /** @deprecated Renamed to {@link RgbOnchainSwaps}. */
+  RgbOnchainSwaps as AtomicSwaps,
+};
+export type {
+  /** @deprecated Renamed to {@link RgbOnchainAmountDirection}. */
+  RgbOnchainAmountDirection as AtomicAmountDirection,
+  /** @deprecated Renamed to {@link RgbOnchainCompletion}. */
+  RgbOnchainCompletion as AtomicCompletion,
+  /** @deprecated Renamed to {@link RgbOnchainOutpoint}. */
+  RgbOnchainOutpoint as AtomicOutpoint,
+  /** @deprecated Renamed to {@link RgbOnchainPairCard}. */
+  RgbOnchainPairCard as AtomicPairCard,
+  /** @deprecated Renamed to {@link RgbOnchainPairName}. */
+  RgbOnchainPairName as AtomicPairName,
+  /** @deprecated Renamed to {@link RgbOnchainPairs}. */
+  RgbOnchainPairs as AtomicPairs,
+  /** @deprecated Renamed to {@link RgbOnchainProposal}. */
+  RgbOnchainProposal as AtomicProposal,
+  /** @deprecated Renamed to {@link RgbOnchainQuote}. */
+  RgbOnchainQuote as AtomicQuote,
+  /** @deprecated Renamed to {@link RgbOnchainQuoteExpectations}. */
+  RgbOnchainQuoteExpectations as AtomicQuoteExpectations,
+  /** @deprecated Renamed to {@link RgbOnchainQuoteRequest}. */
+  RgbOnchainQuoteRequest as AtomicQuoteRequest,
+  /** @deprecated Renamed to {@link RgbOnchainSwapState}. */
+  RgbOnchainSwapState as AtomicSwapState,
+  /** @deprecated Renamed to {@link RgbOnchainSwapStatus}. */
+  RgbOnchainSwapStatus as AtomicSwapStatus,
+  /** @deprecated Renamed to {@link RgbOnchainTrackOptions}. */
+  RgbOnchainTrackOptions as AtomicTrackOptions,
+};
 
 // ---------------------------------------------------------------------------
 // KaleidoSwap — the high-level surface. The state machine is the Rust core's

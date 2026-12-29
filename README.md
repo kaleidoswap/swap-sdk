@@ -543,10 +543,10 @@ See [the RGB swap guide](docs/rgb-swaps.md),
 [TypeScript](typescript-sdk/examples/advanced/05-rgb-spend.ts) examples demonstrate the
 wallet adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](examples/rgb-regtest/README.md).
 
-## Atomic BTC <-> USDT-RGB swaps on L1
+## On-chain BTC <-> USDT-RGB swaps
 
-The maker also serves single-transaction atomic swaps between on-chain BTC and
-USDT-RGB (`BTC@L1/USDT-RGB@L1`, `USDT-RGB@L1/BTC@L1`) over `/v2/swap/atomic/*`. These are
+The maker also swaps on-chain BTC and USDT-RGB (`BTC@L1/USDT-RGB@L1`,
+`USDT-RGB@L1/BTC@L1`) in a single transaction, over `/v2/swap/atomic/*`. These are
 not Boltz chain swaps: one transaction moves both legs, with no HTLC, no
 timelock and no refund. Either it confirms and both sides are paid, or it never
 reaches the chain.
@@ -569,34 +569,35 @@ JSON:
    means settled).
 
 ```ts
-import { AtomicSwaps, ATOMIC_BTC_TO_USDT_RGB, SwapClient, init } from "kaleidoswap";
+import { RgbOnchainSwaps, RGB_ONCHAIN_BTC_TO_USDT_RGB, SwapClient, init } from "kaleidoswap";
 
 await init();
-const atomic = new AtomicSwaps(new SwapClient(makerUrl));
+const onchain = new RgbOnchainSwaps(new SwapClient(makerUrl));
 
-const quote = await atomic.quote(
-  { pair: ATOMIC_BTC_TO_USDT_RGB, amount: 100_000n, direction: "from" },
+const quote = await onchain.quote(
+  { pair: RGB_ONCHAIN_BTC_TO_USDT_RGB, amount: 100_000n, direction: "from" },
   { assetId, bitcoinNetwork: "Regtest", maxNetworkFeeSat: 10_000n, minToAmount },
 );
 // wallet: accept_swap_offer(quote.offer) -> requestJson
-const { proposal } = await atomic.request(quote.id, requestJson, walletOutpoints);
+const { proposal } = await onchain.request(quote.id, requestJson, walletOutpoints);
 // wallet: complete_swap_proposal(proposal) -> completionJson
-const { txid } = await atomic.complete(quote.id, completionJson);
-const final = await atomic.track(quote.id);
+const { txid } = await onchain.complete(quote.id, completionJson);
+const final = await onchain.track(quote.id);
 ```
 
 Amounts are in base units (sats, or USDT-RGB's 6-decimal units), not the pair
 card's display units. `maxServiceFee` only bounds the fee the maker declares,
 so set `minToAmount` (or `maxFromAmount` for a `to` quote) to bound the price.
 
-The same flow is `kaleidoswap::atomic` with
-`BoltzApiClientV2::atomic_pairs` / `atomic_quote` / `atomic_request` /
-`atomic_complete` / `atomic_swap` in Rust, and `SwapClient.get_atomic_pairs` /
-`atomic_quote` / `atomic_request` / `atomic_complete` / `get_atomic_swap` in
-Python. The full walkthrough is
+The same flow is `rgb_onchain_pairs` / `rgb_onchain_quote` /
+`rgb_onchain_request` / `rgb_onchain_complete` / `rgb_onchain_swap` on
+`BoltzApiClientV2` in Rust (types in `kaleidoswap::rgb::onchain`) and on
+`SwapClient` in Python and React Native, where the methods are camel case.
+Before 0.21.0 these were named `atomic`; the old names still work and are
+deprecated. The full walkthrough is
 [`typescript-sdk/examples/advanced/06-atomic.ts`](typescript-sdk/examples/advanced/06-atomic.ts).
 Wallets need an rgb-lib with kaleidoswap/rgb-lib#18. The live signet maker
-ships atomic pairs disabled; use a regtest maker.
+ships these pairs disabled; use a regtest maker.
 
 ---
 

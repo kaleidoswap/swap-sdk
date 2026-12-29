@@ -4440,7 +4440,7 @@ fn unrouted(pay: &Asset, receive: &Asset) -> String {
     } else if either(|a| matches!(a, Asset::RgbLightning { .. })) {
         format!("{pay} -> {receive}: RGB over Lightning is served by the KaleidoSwap market API through an RGB Lightning node, not by this SDK")
     } else if either(|a| matches!(a, Asset::RgbOnchain { .. })) {
-        format!("{pay} -> {receive} is an RGB swap, which this layer does not route yet; use the rgb or atomic module with an rgb-lib wallet")
+        format!("{pay} -> {receive} is an RGB swap, which this layer does not route yet; use the rgb module with an rgb-lib wallet")
     } else if either(|a| a.layer() == Layer::Arkade) {
         format!("{pay} -> {receive} rides the Arkade RFQ corridor, which this layer does not route yet; use the corridor module")
     } else if either(|a| *a == Asset::UsdtLiquid) {

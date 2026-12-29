@@ -780,15 +780,15 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapclient_atomic_complete() != 35046:
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_atomic_complete() != 64328:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapclient_atomic_quote() != 27633:
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_atomic_quote() != 49209:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapclient_atomic_request() != 21518:
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_atomic_request() != 60302:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -820,11 +820,11 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapclient_get_atomic_pairs() != 40438:
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_get_atomic_pairs() != 34326:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
-    if lib.uniffi_kaleidoswap_checksum_method_swapclient_get_atomic_swap() != 59645:
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_get_atomic_swap() != 3757:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -931,6 +931,29 @@ def _uniffi_check_api_checksums(lib):
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
     if lib.uniffi_kaleidoswap_checksum_method_swapclient_rfq_status() != 11672:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if (
+        lib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_complete()
+        != 22071
+    ):
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_pairs() != 16412:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_quote() != 10361:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_request() != 49492:
+        raise InternalError(
+            "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
+        )
+    if lib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_swap() != 47331:
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
         )
@@ -2290,6 +2313,45 @@ _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rfq_status.argtypes = (
     _UniffiRustBuffer,
 )
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rfq_status.restype = ctypes.c_uint64
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_complete.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_complete.restype = (
+    ctypes.c_uint64
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_pairs.argtypes = (
+    ctypes.c_void_p,
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_pairs.restype = (
+    ctypes.c_uint64
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_quote.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.c_uint64,
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_quote.restype = (
+    ctypes.c_uint64
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_request.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_request.restype = (
+    ctypes.c_uint64
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_swap.argtypes = (
+    ctypes.c_void_p,
+    _UniffiRustBuffer,
+)
+_UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_swap.restype = (
+    ctypes.c_uint64
+)
 _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_swap_restore.argtypes = (
     ctypes.c_void_p,
     _UniffiRustBuffer,
@@ -3203,6 +3265,24 @@ _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rfq_status.argtypes = (
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rfq_status.restype = (
     ctypes.c_uint16
 )
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_complete.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_complete.restype = ctypes.c_uint16
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_pairs.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_pairs.restype = (
+    ctypes.c_uint16
+)
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_quote.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_quote.restype = (
+    ctypes.c_uint16
+)
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_request.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_request.restype = (
+    ctypes.c_uint16
+)
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_swap.argtypes = ()
+_UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_rgb_onchain_swap.restype = (
+    ctypes.c_uint16
+)
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_swap_restore.argtypes = ()
 _UniffiLib.uniffi_kaleidoswap_checksum_method_swapclient_swap_restore.restype = (
     ctypes.c_uint16
@@ -3597,756 +3677,6 @@ class _UniffiConverterDuration(_UniffiConverterRustBuffer):
         nanoseconds = value.microseconds * 1000
         buf.write_i64(seconds)
         buf.write_u32(nanoseconds)
-
-
-class AtomicCompletion:
-    """
-    The broadcast swap. `completion_json` is the finalized
-    `OnchainSwapCompletion`, for the wallet's `accept_swap_transfers`.
-    """
-
-    id: "str"
-    status: "str"
-    txid: "str"
-    completion_json: "str"
-
-    def __init__(
-        self, *, id: "str", status: "str", txid: "str", completion_json: "str"
-    ):
-        self.id = id
-        self.status = status
-        self.txid = txid
-        self.completion_json = completion_json
-
-    def __str__(self):
-        return "AtomicCompletion(id={}, status={}, txid={}, completion_json={})".format(
-            self.id, self.status, self.txid, self.completion_json
-        )
-
-    def __eq__(self, other):
-        if self.id != other.id:
-            return False
-        if self.status != other.status:
-            return False
-        if self.txid != other.txid:
-            return False
-        if self.completion_json != other.completion_json:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicCompletion(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicCompletion(
-            id=_UniffiConverterString.read(buf),
-            status=_UniffiConverterString.read(buf),
-            txid=_UniffiConverterString.read(buf),
-            completion_json=_UniffiConverterString.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.id)
-        _UniffiConverterString.check_lower(value.status)
-        _UniffiConverterString.check_lower(value.txid)
-        _UniffiConverterString.check_lower(value.completion_json)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.id, buf)
-        _UniffiConverterString.write(value.status, buf)
-        _UniffiConverterString.write(value.txid, buf)
-        _UniffiConverterString.write(value.completion_json, buf)
-
-
-class AtomicOutpoint:
-    txid: "str"
-    vout: "int"
-
-    def __init__(self, *, txid: "str", vout: "int"):
-        self.txid = txid
-        self.vout = vout
-
-    def __str__(self):
-        return "AtomicOutpoint(txid={}, vout={})".format(self.txid, self.vout)
-
-    def __eq__(self, other):
-        if self.txid != other.txid:
-            return False
-        if self.vout != other.vout:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicOutpoint(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicOutpoint(
-            txid=_UniffiConverterString.read(buf),
-            vout=_UniffiConverterUInt32.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.txid)
-        _UniffiConverterUInt32.check_lower(value.vout)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.txid, buf)
-        _UniffiConverterUInt32.write(value.vout, buf)
-
-
-class AtomicPair:
-    hash: "str"
-    rate: "float"
-    limits: "AtomicPairLimits"
-    fees: "AtomicPairFees"
-
-    def __init__(
-        self,
-        *,
-        hash: "str",
-        rate: "float",
-        limits: "AtomicPairLimits",
-        fees: "AtomicPairFees",
-    ):
-        self.hash = hash
-        self.rate = rate
-        self.limits = limits
-        self.fees = fees
-
-    def __str__(self):
-        return "AtomicPair(hash={}, rate={}, limits={}, fees={})".format(
-            self.hash, self.rate, self.limits, self.fees
-        )
-
-    def __eq__(self, other):
-        if self.hash != other.hash:
-            return False
-        if self.rate != other.rate:
-            return False
-        if self.limits != other.limits:
-            return False
-        if self.fees != other.fees:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicPair(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicPair(
-            hash=_UniffiConverterString.read(buf),
-            rate=_UniffiConverterDouble.read(buf),
-            limits=_UniffiConverterTypeAtomicPairLimits.read(buf),
-            fees=_UniffiConverterTypeAtomicPairFees.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.hash)
-        _UniffiConverterDouble.check_lower(value.rate)
-        _UniffiConverterTypeAtomicPairLimits.check_lower(value.limits)
-        _UniffiConverterTypeAtomicPairFees.check_lower(value.fees)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.hash, buf)
-        _UniffiConverterDouble.write(value.rate, buf)
-        _UniffiConverterTypeAtomicPairLimits.write(value.limits, buf)
-        _UniffiConverterTypeAtomicPairFees.write(value.fees, buf)
-
-
-class AtomicPairFees:
-    percentage: "float"
-    miner_fees: "int"
-
-    def __init__(self, *, percentage: "float", miner_fees: "int"):
-        self.percentage = percentage
-        self.miner_fees = miner_fees
-
-    def __str__(self):
-        return "AtomicPairFees(percentage={}, miner_fees={})".format(
-            self.percentage, self.miner_fees
-        )
-
-    def __eq__(self, other):
-        if self.percentage != other.percentage:
-            return False
-        if self.miner_fees != other.miner_fees:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicPairFees(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicPairFees(
-            percentage=_UniffiConverterDouble.read(buf),
-            miner_fees=_UniffiConverterUInt64.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterDouble.check_lower(value.percentage)
-        _UniffiConverterUInt64.check_lower(value.miner_fees)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterDouble.write(value.percentage, buf)
-        _UniffiConverterUInt64.write(value.miner_fees, buf)
-
-
-class AtomicPairLimits:
-    minimal: "int"
-    maximal: "int"
-
-    def __init__(self, *, minimal: "int", maximal: "int"):
-        self.minimal = minimal
-        self.maximal = maximal
-
-    def __str__(self):
-        return "AtomicPairLimits(minimal={}, maximal={})".format(
-            self.minimal, self.maximal
-        )
-
-    def __eq__(self, other):
-        if self.minimal != other.minimal:
-            return False
-        if self.maximal != other.maximal:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicPairLimits(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicPairLimits(
-            minimal=_UniffiConverterUInt64.read(buf),
-            maximal=_UniffiConverterUInt64.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterUInt64.check_lower(value.minimal)
-        _UniffiConverterUInt64.check_lower(value.maximal)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterUInt64.write(value.minimal, buf)
-        _UniffiConverterUInt64.write(value.maximal, buf)
-
-
-class AtomicProposal:
-    """
-    The maker's unsigned `OnchainSwapProposal`, for the wallet's
-    `complete_swap_proposal`.
-    """
-
-    id: "str"
-    status: "str"
-    proposal_json: "str"
-    maker_inputs: "typing.List[AtomicOutpoint]"
-    """
-    The coins the proposal says are the maker's. None is one of the
-    `wallet_outpoints` given to `atomic_request`, and none repeats.
-    """
-
-    def __init__(
-        self,
-        *,
-        id: "str",
-        status: "str",
-        proposal_json: "str",
-        maker_inputs: "typing.List[AtomicOutpoint]",
-    ):
-        self.id = id
-        self.status = status
-        self.proposal_json = proposal_json
-        self.maker_inputs = maker_inputs
-
-    def __str__(self):
-        return "AtomicProposal(id={}, status={}, proposal_json={}, maker_inputs={})".format(
-            self.id, self.status, self.proposal_json, self.maker_inputs
-        )
-
-    def __eq__(self, other):
-        if self.id != other.id:
-            return False
-        if self.status != other.status:
-            return False
-        if self.proposal_json != other.proposal_json:
-            return False
-        if self.maker_inputs != other.maker_inputs:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicProposal(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicProposal(
-            id=_UniffiConverterString.read(buf),
-            status=_UniffiConverterString.read(buf),
-            proposal_json=_UniffiConverterString.read(buf),
-            maker_inputs=_UniffiConverterSequenceTypeAtomicOutpoint.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.id)
-        _UniffiConverterString.check_lower(value.status)
-        _UniffiConverterString.check_lower(value.proposal_json)
-        _UniffiConverterSequenceTypeAtomicOutpoint.check_lower(value.maker_inputs)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.id, buf)
-        _UniffiConverterString.write(value.status, buf)
-        _UniffiConverterString.write(value.proposal_json, buf)
-        _UniffiConverterSequenceTypeAtomicOutpoint.write(value.maker_inputs, buf)
-
-
-class AtomicQuote:
-    """
-    A verified quote. `offer_json` is rgb-lib's `OnchainSwapOffer`, for the
-    wallet's `accept_swap_offer`.
-    """
-
-    id: "str"
-    pair: "str"
-    direction: "AtomicAmountDirection"
-    from_amount: "int"
-    to_amount: "int"
-    asset_id: "str"
-    network_fee_sat: "int"
-    service_fee: "int"
-    expires_at: "int"
-    offer_expires_at: "int"
-    offer_json: "str"
-
-    def __init__(
-        self,
-        *,
-        id: "str",
-        pair: "str",
-        direction: "AtomicAmountDirection",
-        from_amount: "int",
-        to_amount: "int",
-        asset_id: "str",
-        network_fee_sat: "int",
-        service_fee: "int",
-        expires_at: "int",
-        offer_expires_at: "int",
-        offer_json: "str",
-    ):
-        self.id = id
-        self.pair = pair
-        self.direction = direction
-        self.from_amount = from_amount
-        self.to_amount = to_amount
-        self.asset_id = asset_id
-        self.network_fee_sat = network_fee_sat
-        self.service_fee = service_fee
-        self.expires_at = expires_at
-        self.offer_expires_at = offer_expires_at
-        self.offer_json = offer_json
-
-    def __str__(self):
-        return "AtomicQuote(id={}, pair={}, direction={}, from_amount={}, to_amount={}, asset_id={}, network_fee_sat={}, service_fee={}, expires_at={}, offer_expires_at={}, offer_json={})".format(
-            self.id,
-            self.pair,
-            self.direction,
-            self.from_amount,
-            self.to_amount,
-            self.asset_id,
-            self.network_fee_sat,
-            self.service_fee,
-            self.expires_at,
-            self.offer_expires_at,
-            self.offer_json,
-        )
-
-    def __eq__(self, other):
-        if self.id != other.id:
-            return False
-        if self.pair != other.pair:
-            return False
-        if self.direction != other.direction:
-            return False
-        if self.from_amount != other.from_amount:
-            return False
-        if self.to_amount != other.to_amount:
-            return False
-        if self.asset_id != other.asset_id:
-            return False
-        if self.network_fee_sat != other.network_fee_sat:
-            return False
-        if self.service_fee != other.service_fee:
-            return False
-        if self.expires_at != other.expires_at:
-            return False
-        if self.offer_expires_at != other.offer_expires_at:
-            return False
-        if self.offer_json != other.offer_json:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicQuote(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicQuote(
-            id=_UniffiConverterString.read(buf),
-            pair=_UniffiConverterString.read(buf),
-            direction=_UniffiConverterTypeAtomicAmountDirection.read(buf),
-            from_amount=_UniffiConverterUInt64.read(buf),
-            to_amount=_UniffiConverterUInt64.read(buf),
-            asset_id=_UniffiConverterString.read(buf),
-            network_fee_sat=_UniffiConverterUInt64.read(buf),
-            service_fee=_UniffiConverterUInt64.read(buf),
-            expires_at=_UniffiConverterInt64.read(buf),
-            offer_expires_at=_UniffiConverterInt64.read(buf),
-            offer_json=_UniffiConverterString.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.id)
-        _UniffiConverterString.check_lower(value.pair)
-        _UniffiConverterTypeAtomicAmountDirection.check_lower(value.direction)
-        _UniffiConverterUInt64.check_lower(value.from_amount)
-        _UniffiConverterUInt64.check_lower(value.to_amount)
-        _UniffiConverterString.check_lower(value.asset_id)
-        _UniffiConverterUInt64.check_lower(value.network_fee_sat)
-        _UniffiConverterUInt64.check_lower(value.service_fee)
-        _UniffiConverterInt64.check_lower(value.expires_at)
-        _UniffiConverterInt64.check_lower(value.offer_expires_at)
-        _UniffiConverterString.check_lower(value.offer_json)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.id, buf)
-        _UniffiConverterString.write(value.pair, buf)
-        _UniffiConverterTypeAtomicAmountDirection.write(value.direction, buf)
-        _UniffiConverterUInt64.write(value.from_amount, buf)
-        _UniffiConverterUInt64.write(value.to_amount, buf)
-        _UniffiConverterString.write(value.asset_id, buf)
-        _UniffiConverterUInt64.write(value.network_fee_sat, buf)
-        _UniffiConverterUInt64.write(value.service_fee, buf)
-        _UniffiConverterInt64.write(value.expires_at, buf)
-        _UniffiConverterInt64.write(value.offer_expires_at, buf)
-        _UniffiConverterString.write(value.offer_json, buf)
-
-
-class AtomicQuoteExpectations:
-    asset_id: "str"
-    bitcoin_network: "str"
-    proxy_url: "typing.Optional[str]"
-    max_network_fee_sat: "typing.Optional[int]"
-    max_service_fee: "typing.Optional[int]"
-    """
-    Bounds only the fee the maker declares, not the rate: use
-    `min_to_amount` / `max_from_amount` for price protection.
-    """
-
-    min_to_amount: "typing.Optional[int]"
-    max_from_amount: "typing.Optional[int]"
-    max_offer_ttl_secs: "typing.Optional[int]"
-    max_rgb_output_sat: "typing.Optional[int]"
-
-    def __init__(
-        self,
-        *,
-        asset_id: "str",
-        bitcoin_network: "str",
-        proxy_url: "typing.Optional[str]",
-        max_network_fee_sat: "typing.Optional[int]",
-        max_service_fee: "typing.Optional[int]",
-        min_to_amount: "typing.Optional[int]",
-        max_from_amount: "typing.Optional[int]",
-        max_offer_ttl_secs: "typing.Optional[int]",
-        max_rgb_output_sat: "typing.Optional[int]",
-    ):
-        self.asset_id = asset_id
-        self.bitcoin_network = bitcoin_network
-        self.proxy_url = proxy_url
-        self.max_network_fee_sat = max_network_fee_sat
-        self.max_service_fee = max_service_fee
-        self.min_to_amount = min_to_amount
-        self.max_from_amount = max_from_amount
-        self.max_offer_ttl_secs = max_offer_ttl_secs
-        self.max_rgb_output_sat = max_rgb_output_sat
-
-    def __str__(self):
-        return "AtomicQuoteExpectations(asset_id={}, bitcoin_network={}, proxy_url={}, max_network_fee_sat={}, max_service_fee={}, min_to_amount={}, max_from_amount={}, max_offer_ttl_secs={}, max_rgb_output_sat={})".format(
-            self.asset_id,
-            self.bitcoin_network,
-            self.proxy_url,
-            self.max_network_fee_sat,
-            self.max_service_fee,
-            self.min_to_amount,
-            self.max_from_amount,
-            self.max_offer_ttl_secs,
-            self.max_rgb_output_sat,
-        )
-
-    def __eq__(self, other):
-        if self.asset_id != other.asset_id:
-            return False
-        if self.bitcoin_network != other.bitcoin_network:
-            return False
-        if self.proxy_url != other.proxy_url:
-            return False
-        if self.max_network_fee_sat != other.max_network_fee_sat:
-            return False
-        if self.max_service_fee != other.max_service_fee:
-            return False
-        if self.min_to_amount != other.min_to_amount:
-            return False
-        if self.max_from_amount != other.max_from_amount:
-            return False
-        if self.max_offer_ttl_secs != other.max_offer_ttl_secs:
-            return False
-        if self.max_rgb_output_sat != other.max_rgb_output_sat:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicQuoteExpectations(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicQuoteExpectations(
-            asset_id=_UniffiConverterString.read(buf),
-            bitcoin_network=_UniffiConverterString.read(buf),
-            proxy_url=_UniffiConverterOptionalString.read(buf),
-            max_network_fee_sat=_UniffiConverterOptionalUInt64.read(buf),
-            max_service_fee=_UniffiConverterOptionalUInt64.read(buf),
-            min_to_amount=_UniffiConverterOptionalUInt64.read(buf),
-            max_from_amount=_UniffiConverterOptionalUInt64.read(buf),
-            max_offer_ttl_secs=_UniffiConverterOptionalUInt64.read(buf),
-            max_rgb_output_sat=_UniffiConverterOptionalUInt64.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.asset_id)
-        _UniffiConverterString.check_lower(value.bitcoin_network)
-        _UniffiConverterOptionalString.check_lower(value.proxy_url)
-        _UniffiConverterOptionalUInt64.check_lower(value.max_network_fee_sat)
-        _UniffiConverterOptionalUInt64.check_lower(value.max_service_fee)
-        _UniffiConverterOptionalUInt64.check_lower(value.min_to_amount)
-        _UniffiConverterOptionalUInt64.check_lower(value.max_from_amount)
-        _UniffiConverterOptionalUInt64.check_lower(value.max_offer_ttl_secs)
-        _UniffiConverterOptionalUInt64.check_lower(value.max_rgb_output_sat)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.asset_id, buf)
-        _UniffiConverterString.write(value.bitcoin_network, buf)
-        _UniffiConverterOptionalString.write(value.proxy_url, buf)
-        _UniffiConverterOptionalUInt64.write(value.max_network_fee_sat, buf)
-        _UniffiConverterOptionalUInt64.write(value.max_service_fee, buf)
-        _UniffiConverterOptionalUInt64.write(value.min_to_amount, buf)
-        _UniffiConverterOptionalUInt64.write(value.max_from_amount, buf)
-        _UniffiConverterOptionalUInt64.write(value.max_offer_ttl_secs, buf)
-        _UniffiConverterOptionalUInt64.write(value.max_rgb_output_sat, buf)
-
-
-class AtomicQuoteRequest:
-    pair: "str"
-    amount: "int"
-    direction: "AtomicAmountDirection"
-
-    def __init__(
-        self, *, pair: "str", amount: "int", direction: "AtomicAmountDirection"
-    ):
-        self.pair = pair
-        self.amount = amount
-        self.direction = direction
-
-    def __str__(self):
-        return "AtomicQuoteRequest(pair={}, amount={}, direction={})".format(
-            self.pair, self.amount, self.direction
-        )
-
-    def __eq__(self, other):
-        if self.pair != other.pair:
-            return False
-        if self.amount != other.amount:
-            return False
-        if self.direction != other.direction:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicQuoteRequest(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicQuoteRequest(
-            pair=_UniffiConverterString.read(buf),
-            amount=_UniffiConverterUInt64.read(buf),
-            direction=_UniffiConverterTypeAtomicAmountDirection.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.pair)
-        _UniffiConverterUInt64.check_lower(value.amount)
-        _UniffiConverterTypeAtomicAmountDirection.check_lower(value.direction)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.pair, buf)
-        _UniffiConverterUInt64.write(value.amount, buf)
-        _UniffiConverterTypeAtomicAmountDirection.write(value.direction, buf)
-
-
-class AtomicSwapStatus:
-    id: "str"
-    pair: "str"
-    status: "AtomicSwapState"
-    state: "str"
-    from_amount: "int"
-    to_amount: "int"
-    asset_id: "str"
-    network_fee_sat: "int"
-    txid: "typing.Optional[str]"
-    confirmations: "int"
-    expires_at: "int"
-    offer_expires_at: "int"
-    created_at: "int"
-
-    def __init__(
-        self,
-        *,
-        id: "str",
-        pair: "str",
-        status: "AtomicSwapState",
-        state: "str",
-        from_amount: "int",
-        to_amount: "int",
-        asset_id: "str",
-        network_fee_sat: "int",
-        txid: "typing.Optional[str]",
-        confirmations: "int",
-        expires_at: "int",
-        offer_expires_at: "int",
-        created_at: "int",
-    ):
-        self.id = id
-        self.pair = pair
-        self.status = status
-        self.state = state
-        self.from_amount = from_amount
-        self.to_amount = to_amount
-        self.asset_id = asset_id
-        self.network_fee_sat = network_fee_sat
-        self.txid = txid
-        self.confirmations = confirmations
-        self.expires_at = expires_at
-        self.offer_expires_at = offer_expires_at
-        self.created_at = created_at
-
-    def __str__(self):
-        return "AtomicSwapStatus(id={}, pair={}, status={}, state={}, from_amount={}, to_amount={}, asset_id={}, network_fee_sat={}, txid={}, confirmations={}, expires_at={}, offer_expires_at={}, created_at={})".format(
-            self.id,
-            self.pair,
-            self.status,
-            self.state,
-            self.from_amount,
-            self.to_amount,
-            self.asset_id,
-            self.network_fee_sat,
-            self.txid,
-            self.confirmations,
-            self.expires_at,
-            self.offer_expires_at,
-            self.created_at,
-        )
-
-    def __eq__(self, other):
-        if self.id != other.id:
-            return False
-        if self.pair != other.pair:
-            return False
-        if self.status != other.status:
-            return False
-        if self.state != other.state:
-            return False
-        if self.from_amount != other.from_amount:
-            return False
-        if self.to_amount != other.to_amount:
-            return False
-        if self.asset_id != other.asset_id:
-            return False
-        if self.network_fee_sat != other.network_fee_sat:
-            return False
-        if self.txid != other.txid:
-            return False
-        if self.confirmations != other.confirmations:
-            return False
-        if self.expires_at != other.expires_at:
-            return False
-        if self.offer_expires_at != other.offer_expires_at:
-            return False
-        if self.created_at != other.created_at:
-            return False
-        return True
-
-
-class _UniffiConverterTypeAtomicSwapStatus(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return AtomicSwapStatus(
-            id=_UniffiConverterString.read(buf),
-            pair=_UniffiConverterString.read(buf),
-            status=_UniffiConverterTypeAtomicSwapState.read(buf),
-            state=_UniffiConverterString.read(buf),
-            from_amount=_UniffiConverterUInt64.read(buf),
-            to_amount=_UniffiConverterUInt64.read(buf),
-            asset_id=_UniffiConverterString.read(buf),
-            network_fee_sat=_UniffiConverterUInt64.read(buf),
-            txid=_UniffiConverterOptionalString.read(buf),
-            confirmations=_UniffiConverterUInt32.read(buf),
-            expires_at=_UniffiConverterInt64.read(buf),
-            offer_expires_at=_UniffiConverterInt64.read(buf),
-            created_at=_UniffiConverterInt64.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.id)
-        _UniffiConverterString.check_lower(value.pair)
-        _UniffiConverterTypeAtomicSwapState.check_lower(value.status)
-        _UniffiConverterString.check_lower(value.state)
-        _UniffiConverterUInt64.check_lower(value.from_amount)
-        _UniffiConverterUInt64.check_lower(value.to_amount)
-        _UniffiConverterString.check_lower(value.asset_id)
-        _UniffiConverterUInt64.check_lower(value.network_fee_sat)
-        _UniffiConverterOptionalString.check_lower(value.txid)
-        _UniffiConverterUInt32.check_lower(value.confirmations)
-        _UniffiConverterInt64.check_lower(value.expires_at)
-        _UniffiConverterInt64.check_lower(value.offer_expires_at)
-        _UniffiConverterInt64.check_lower(value.created_at)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.id, buf)
-        _UniffiConverterString.write(value.pair, buf)
-        _UniffiConverterTypeAtomicSwapState.write(value.status, buf)
-        _UniffiConverterString.write(value.state, buf)
-        _UniffiConverterUInt64.write(value.from_amount, buf)
-        _UniffiConverterUInt64.write(value.to_amount, buf)
-        _UniffiConverterString.write(value.asset_id, buf)
-        _UniffiConverterUInt64.write(value.network_fee_sat, buf)
-        _UniffiConverterOptionalString.write(value.txid, buf)
-        _UniffiConverterUInt32.write(value.confirmations, buf)
-        _UniffiConverterInt64.write(value.expires_at, buf)
-        _UniffiConverterInt64.write(value.offer_expires_at, buf)
-        _UniffiConverterInt64.write(value.created_at, buf)
 
 
 class BoltzWsConfig:
@@ -10188,6 +9518,756 @@ class _UniffiConverterTypeRgbLockConsignment(_UniffiConverterRustBuffer):
         _UniffiConverterUInt32.write(value.vout, buf)
 
 
+class RgbOnchainCompletion:
+    """
+    The broadcast swap. `completion_json` is the finalized
+    `OnchainSwapCompletion`, for the wallet's `accept_swap_transfers`.
+    """
+
+    id: "str"
+    status: "str"
+    txid: "str"
+    completion_json: "str"
+
+    def __init__(
+        self, *, id: "str", status: "str", txid: "str", completion_json: "str"
+    ):
+        self.id = id
+        self.status = status
+        self.txid = txid
+        self.completion_json = completion_json
+
+    def __str__(self):
+        return "RgbOnchainCompletion(id={}, status={}, txid={}, completion_json={})".format(
+            self.id, self.status, self.txid, self.completion_json
+        )
+
+    def __eq__(self, other):
+        if self.id != other.id:
+            return False
+        if self.status != other.status:
+            return False
+        if self.txid != other.txid:
+            return False
+        if self.completion_json != other.completion_json:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainCompletion(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainCompletion(
+            id=_UniffiConverterString.read(buf),
+            status=_UniffiConverterString.read(buf),
+            txid=_UniffiConverterString.read(buf),
+            completion_json=_UniffiConverterString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.id)
+        _UniffiConverterString.check_lower(value.status)
+        _UniffiConverterString.check_lower(value.txid)
+        _UniffiConverterString.check_lower(value.completion_json)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.id, buf)
+        _UniffiConverterString.write(value.status, buf)
+        _UniffiConverterString.write(value.txid, buf)
+        _UniffiConverterString.write(value.completion_json, buf)
+
+
+class RgbOnchainOutpoint:
+    txid: "str"
+    vout: "int"
+
+    def __init__(self, *, txid: "str", vout: "int"):
+        self.txid = txid
+        self.vout = vout
+
+    def __str__(self):
+        return "RgbOnchainOutpoint(txid={}, vout={})".format(self.txid, self.vout)
+
+    def __eq__(self, other):
+        if self.txid != other.txid:
+            return False
+        if self.vout != other.vout:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainOutpoint(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainOutpoint(
+            txid=_UniffiConverterString.read(buf),
+            vout=_UniffiConverterUInt32.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.txid)
+        _UniffiConverterUInt32.check_lower(value.vout)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.txid, buf)
+        _UniffiConverterUInt32.write(value.vout, buf)
+
+
+class RgbOnchainPair:
+    hash: "str"
+    rate: "float"
+    limits: "RgbOnchainPairLimits"
+    fees: "RgbOnchainPairFees"
+
+    def __init__(
+        self,
+        *,
+        hash: "str",
+        rate: "float",
+        limits: "RgbOnchainPairLimits",
+        fees: "RgbOnchainPairFees",
+    ):
+        self.hash = hash
+        self.rate = rate
+        self.limits = limits
+        self.fees = fees
+
+    def __str__(self):
+        return "RgbOnchainPair(hash={}, rate={}, limits={}, fees={})".format(
+            self.hash, self.rate, self.limits, self.fees
+        )
+
+    def __eq__(self, other):
+        if self.hash != other.hash:
+            return False
+        if self.rate != other.rate:
+            return False
+        if self.limits != other.limits:
+            return False
+        if self.fees != other.fees:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainPair(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainPair(
+            hash=_UniffiConverterString.read(buf),
+            rate=_UniffiConverterDouble.read(buf),
+            limits=_UniffiConverterTypeRgbOnchainPairLimits.read(buf),
+            fees=_UniffiConverterTypeRgbOnchainPairFees.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.hash)
+        _UniffiConverterDouble.check_lower(value.rate)
+        _UniffiConverterTypeRgbOnchainPairLimits.check_lower(value.limits)
+        _UniffiConverterTypeRgbOnchainPairFees.check_lower(value.fees)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.hash, buf)
+        _UniffiConverterDouble.write(value.rate, buf)
+        _UniffiConverterTypeRgbOnchainPairLimits.write(value.limits, buf)
+        _UniffiConverterTypeRgbOnchainPairFees.write(value.fees, buf)
+
+
+class RgbOnchainPairFees:
+    percentage: "float"
+    miner_fees: "int"
+
+    def __init__(self, *, percentage: "float", miner_fees: "int"):
+        self.percentage = percentage
+        self.miner_fees = miner_fees
+
+    def __str__(self):
+        return "RgbOnchainPairFees(percentage={}, miner_fees={})".format(
+            self.percentage, self.miner_fees
+        )
+
+    def __eq__(self, other):
+        if self.percentage != other.percentage:
+            return False
+        if self.miner_fees != other.miner_fees:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainPairFees(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainPairFees(
+            percentage=_UniffiConverterDouble.read(buf),
+            miner_fees=_UniffiConverterUInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterDouble.check_lower(value.percentage)
+        _UniffiConverterUInt64.check_lower(value.miner_fees)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterDouble.write(value.percentage, buf)
+        _UniffiConverterUInt64.write(value.miner_fees, buf)
+
+
+class RgbOnchainPairLimits:
+    minimal: "int"
+    maximal: "int"
+
+    def __init__(self, *, minimal: "int", maximal: "int"):
+        self.minimal = minimal
+        self.maximal = maximal
+
+    def __str__(self):
+        return "RgbOnchainPairLimits(minimal={}, maximal={})".format(
+            self.minimal, self.maximal
+        )
+
+    def __eq__(self, other):
+        if self.minimal != other.minimal:
+            return False
+        if self.maximal != other.maximal:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainPairLimits(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainPairLimits(
+            minimal=_UniffiConverterUInt64.read(buf),
+            maximal=_UniffiConverterUInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterUInt64.check_lower(value.minimal)
+        _UniffiConverterUInt64.check_lower(value.maximal)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterUInt64.write(value.minimal, buf)
+        _UniffiConverterUInt64.write(value.maximal, buf)
+
+
+class RgbOnchainProposal:
+    """
+    The maker's unsigned `OnchainSwapProposal`, for the wallet's
+    `complete_swap_proposal`.
+    """
+
+    id: "str"
+    status: "str"
+    proposal_json: "str"
+    maker_inputs: "typing.List[RgbOnchainOutpoint]"
+    """
+    The coins the proposal says are the maker's. None is one of the
+    `wallet_outpoints` given to `rgb_onchain_request`, and none repeats.
+    """
+
+    def __init__(
+        self,
+        *,
+        id: "str",
+        status: "str",
+        proposal_json: "str",
+        maker_inputs: "typing.List[RgbOnchainOutpoint]",
+    ):
+        self.id = id
+        self.status = status
+        self.proposal_json = proposal_json
+        self.maker_inputs = maker_inputs
+
+    def __str__(self):
+        return "RgbOnchainProposal(id={}, status={}, proposal_json={}, maker_inputs={})".format(
+            self.id, self.status, self.proposal_json, self.maker_inputs
+        )
+
+    def __eq__(self, other):
+        if self.id != other.id:
+            return False
+        if self.status != other.status:
+            return False
+        if self.proposal_json != other.proposal_json:
+            return False
+        if self.maker_inputs != other.maker_inputs:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainProposal(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainProposal(
+            id=_UniffiConverterString.read(buf),
+            status=_UniffiConverterString.read(buf),
+            proposal_json=_UniffiConverterString.read(buf),
+            maker_inputs=_UniffiConverterSequenceTypeRgbOnchainOutpoint.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.id)
+        _UniffiConverterString.check_lower(value.status)
+        _UniffiConverterString.check_lower(value.proposal_json)
+        _UniffiConverterSequenceTypeRgbOnchainOutpoint.check_lower(value.maker_inputs)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.id, buf)
+        _UniffiConverterString.write(value.status, buf)
+        _UniffiConverterString.write(value.proposal_json, buf)
+        _UniffiConverterSequenceTypeRgbOnchainOutpoint.write(value.maker_inputs, buf)
+
+
+class RgbOnchainQuote:
+    """
+    A verified quote. `offer_json` is rgb-lib's `OnchainSwapOffer`, for the
+    wallet's `accept_swap_offer`.
+    """
+
+    id: "str"
+    pair: "str"
+    direction: "RgbOnchainAmountDirection"
+    from_amount: "int"
+    to_amount: "int"
+    asset_id: "str"
+    network_fee_sat: "int"
+    service_fee: "int"
+    expires_at: "int"
+    offer_expires_at: "int"
+    offer_json: "str"
+
+    def __init__(
+        self,
+        *,
+        id: "str",
+        pair: "str",
+        direction: "RgbOnchainAmountDirection",
+        from_amount: "int",
+        to_amount: "int",
+        asset_id: "str",
+        network_fee_sat: "int",
+        service_fee: "int",
+        expires_at: "int",
+        offer_expires_at: "int",
+        offer_json: "str",
+    ):
+        self.id = id
+        self.pair = pair
+        self.direction = direction
+        self.from_amount = from_amount
+        self.to_amount = to_amount
+        self.asset_id = asset_id
+        self.network_fee_sat = network_fee_sat
+        self.service_fee = service_fee
+        self.expires_at = expires_at
+        self.offer_expires_at = offer_expires_at
+        self.offer_json = offer_json
+
+    def __str__(self):
+        return "RgbOnchainQuote(id={}, pair={}, direction={}, from_amount={}, to_amount={}, asset_id={}, network_fee_sat={}, service_fee={}, expires_at={}, offer_expires_at={}, offer_json={})".format(
+            self.id,
+            self.pair,
+            self.direction,
+            self.from_amount,
+            self.to_amount,
+            self.asset_id,
+            self.network_fee_sat,
+            self.service_fee,
+            self.expires_at,
+            self.offer_expires_at,
+            self.offer_json,
+        )
+
+    def __eq__(self, other):
+        if self.id != other.id:
+            return False
+        if self.pair != other.pair:
+            return False
+        if self.direction != other.direction:
+            return False
+        if self.from_amount != other.from_amount:
+            return False
+        if self.to_amount != other.to_amount:
+            return False
+        if self.asset_id != other.asset_id:
+            return False
+        if self.network_fee_sat != other.network_fee_sat:
+            return False
+        if self.service_fee != other.service_fee:
+            return False
+        if self.expires_at != other.expires_at:
+            return False
+        if self.offer_expires_at != other.offer_expires_at:
+            return False
+        if self.offer_json != other.offer_json:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainQuote(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainQuote(
+            id=_UniffiConverterString.read(buf),
+            pair=_UniffiConverterString.read(buf),
+            direction=_UniffiConverterTypeRgbOnchainAmountDirection.read(buf),
+            from_amount=_UniffiConverterUInt64.read(buf),
+            to_amount=_UniffiConverterUInt64.read(buf),
+            asset_id=_UniffiConverterString.read(buf),
+            network_fee_sat=_UniffiConverterUInt64.read(buf),
+            service_fee=_UniffiConverterUInt64.read(buf),
+            expires_at=_UniffiConverterInt64.read(buf),
+            offer_expires_at=_UniffiConverterInt64.read(buf),
+            offer_json=_UniffiConverterString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.id)
+        _UniffiConverterString.check_lower(value.pair)
+        _UniffiConverterTypeRgbOnchainAmountDirection.check_lower(value.direction)
+        _UniffiConverterUInt64.check_lower(value.from_amount)
+        _UniffiConverterUInt64.check_lower(value.to_amount)
+        _UniffiConverterString.check_lower(value.asset_id)
+        _UniffiConverterUInt64.check_lower(value.network_fee_sat)
+        _UniffiConverterUInt64.check_lower(value.service_fee)
+        _UniffiConverterInt64.check_lower(value.expires_at)
+        _UniffiConverterInt64.check_lower(value.offer_expires_at)
+        _UniffiConverterString.check_lower(value.offer_json)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.id, buf)
+        _UniffiConverterString.write(value.pair, buf)
+        _UniffiConverterTypeRgbOnchainAmountDirection.write(value.direction, buf)
+        _UniffiConverterUInt64.write(value.from_amount, buf)
+        _UniffiConverterUInt64.write(value.to_amount, buf)
+        _UniffiConverterString.write(value.asset_id, buf)
+        _UniffiConverterUInt64.write(value.network_fee_sat, buf)
+        _UniffiConverterUInt64.write(value.service_fee, buf)
+        _UniffiConverterInt64.write(value.expires_at, buf)
+        _UniffiConverterInt64.write(value.offer_expires_at, buf)
+        _UniffiConverterString.write(value.offer_json, buf)
+
+
+class RgbOnchainQuoteExpectations:
+    asset_id: "str"
+    bitcoin_network: "str"
+    proxy_url: "typing.Optional[str]"
+    max_network_fee_sat: "typing.Optional[int]"
+    max_service_fee: "typing.Optional[int]"
+    """
+    Bounds only the fee the maker declares, not the rate: use
+    `min_to_amount` / `max_from_amount` for price protection.
+    """
+
+    min_to_amount: "typing.Optional[int]"
+    max_from_amount: "typing.Optional[int]"
+    max_offer_ttl_secs: "typing.Optional[int]"
+    max_rgb_output_sat: "typing.Optional[int]"
+
+    def __init__(
+        self,
+        *,
+        asset_id: "str",
+        bitcoin_network: "str",
+        proxy_url: "typing.Optional[str]",
+        max_network_fee_sat: "typing.Optional[int]",
+        max_service_fee: "typing.Optional[int]",
+        min_to_amount: "typing.Optional[int]",
+        max_from_amount: "typing.Optional[int]",
+        max_offer_ttl_secs: "typing.Optional[int]",
+        max_rgb_output_sat: "typing.Optional[int]",
+    ):
+        self.asset_id = asset_id
+        self.bitcoin_network = bitcoin_network
+        self.proxy_url = proxy_url
+        self.max_network_fee_sat = max_network_fee_sat
+        self.max_service_fee = max_service_fee
+        self.min_to_amount = min_to_amount
+        self.max_from_amount = max_from_amount
+        self.max_offer_ttl_secs = max_offer_ttl_secs
+        self.max_rgb_output_sat = max_rgb_output_sat
+
+    def __str__(self):
+        return "RgbOnchainQuoteExpectations(asset_id={}, bitcoin_network={}, proxy_url={}, max_network_fee_sat={}, max_service_fee={}, min_to_amount={}, max_from_amount={}, max_offer_ttl_secs={}, max_rgb_output_sat={})".format(
+            self.asset_id,
+            self.bitcoin_network,
+            self.proxy_url,
+            self.max_network_fee_sat,
+            self.max_service_fee,
+            self.min_to_amount,
+            self.max_from_amount,
+            self.max_offer_ttl_secs,
+            self.max_rgb_output_sat,
+        )
+
+    def __eq__(self, other):
+        if self.asset_id != other.asset_id:
+            return False
+        if self.bitcoin_network != other.bitcoin_network:
+            return False
+        if self.proxy_url != other.proxy_url:
+            return False
+        if self.max_network_fee_sat != other.max_network_fee_sat:
+            return False
+        if self.max_service_fee != other.max_service_fee:
+            return False
+        if self.min_to_amount != other.min_to_amount:
+            return False
+        if self.max_from_amount != other.max_from_amount:
+            return False
+        if self.max_offer_ttl_secs != other.max_offer_ttl_secs:
+            return False
+        if self.max_rgb_output_sat != other.max_rgb_output_sat:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainQuoteExpectations(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainQuoteExpectations(
+            asset_id=_UniffiConverterString.read(buf),
+            bitcoin_network=_UniffiConverterString.read(buf),
+            proxy_url=_UniffiConverterOptionalString.read(buf),
+            max_network_fee_sat=_UniffiConverterOptionalUInt64.read(buf),
+            max_service_fee=_UniffiConverterOptionalUInt64.read(buf),
+            min_to_amount=_UniffiConverterOptionalUInt64.read(buf),
+            max_from_amount=_UniffiConverterOptionalUInt64.read(buf),
+            max_offer_ttl_secs=_UniffiConverterOptionalUInt64.read(buf),
+            max_rgb_output_sat=_UniffiConverterOptionalUInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.asset_id)
+        _UniffiConverterString.check_lower(value.bitcoin_network)
+        _UniffiConverterOptionalString.check_lower(value.proxy_url)
+        _UniffiConverterOptionalUInt64.check_lower(value.max_network_fee_sat)
+        _UniffiConverterOptionalUInt64.check_lower(value.max_service_fee)
+        _UniffiConverterOptionalUInt64.check_lower(value.min_to_amount)
+        _UniffiConverterOptionalUInt64.check_lower(value.max_from_amount)
+        _UniffiConverterOptionalUInt64.check_lower(value.max_offer_ttl_secs)
+        _UniffiConverterOptionalUInt64.check_lower(value.max_rgb_output_sat)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.asset_id, buf)
+        _UniffiConverterString.write(value.bitcoin_network, buf)
+        _UniffiConverterOptionalString.write(value.proxy_url, buf)
+        _UniffiConverterOptionalUInt64.write(value.max_network_fee_sat, buf)
+        _UniffiConverterOptionalUInt64.write(value.max_service_fee, buf)
+        _UniffiConverterOptionalUInt64.write(value.min_to_amount, buf)
+        _UniffiConverterOptionalUInt64.write(value.max_from_amount, buf)
+        _UniffiConverterOptionalUInt64.write(value.max_offer_ttl_secs, buf)
+        _UniffiConverterOptionalUInt64.write(value.max_rgb_output_sat, buf)
+
+
+class RgbOnchainQuoteRequest:
+    pair: "str"
+    amount: "int"
+    direction: "RgbOnchainAmountDirection"
+
+    def __init__(
+        self, *, pair: "str", amount: "int", direction: "RgbOnchainAmountDirection"
+    ):
+        self.pair = pair
+        self.amount = amount
+        self.direction = direction
+
+    def __str__(self):
+        return "RgbOnchainQuoteRequest(pair={}, amount={}, direction={})".format(
+            self.pair, self.amount, self.direction
+        )
+
+    def __eq__(self, other):
+        if self.pair != other.pair:
+            return False
+        if self.amount != other.amount:
+            return False
+        if self.direction != other.direction:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainQuoteRequest(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainQuoteRequest(
+            pair=_UniffiConverterString.read(buf),
+            amount=_UniffiConverterUInt64.read(buf),
+            direction=_UniffiConverterTypeRgbOnchainAmountDirection.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.pair)
+        _UniffiConverterUInt64.check_lower(value.amount)
+        _UniffiConverterTypeRgbOnchainAmountDirection.check_lower(value.direction)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.pair, buf)
+        _UniffiConverterUInt64.write(value.amount, buf)
+        _UniffiConverterTypeRgbOnchainAmountDirection.write(value.direction, buf)
+
+
+class RgbOnchainSwapStatus:
+    id: "str"
+    pair: "str"
+    status: "RgbOnchainSwapState"
+    state: "str"
+    from_amount: "int"
+    to_amount: "int"
+    asset_id: "str"
+    network_fee_sat: "int"
+    txid: "typing.Optional[str]"
+    confirmations: "int"
+    expires_at: "int"
+    offer_expires_at: "int"
+    created_at: "int"
+
+    def __init__(
+        self,
+        *,
+        id: "str",
+        pair: "str",
+        status: "RgbOnchainSwapState",
+        state: "str",
+        from_amount: "int",
+        to_amount: "int",
+        asset_id: "str",
+        network_fee_sat: "int",
+        txid: "typing.Optional[str]",
+        confirmations: "int",
+        expires_at: "int",
+        offer_expires_at: "int",
+        created_at: "int",
+    ):
+        self.id = id
+        self.pair = pair
+        self.status = status
+        self.state = state
+        self.from_amount = from_amount
+        self.to_amount = to_amount
+        self.asset_id = asset_id
+        self.network_fee_sat = network_fee_sat
+        self.txid = txid
+        self.confirmations = confirmations
+        self.expires_at = expires_at
+        self.offer_expires_at = offer_expires_at
+        self.created_at = created_at
+
+    def __str__(self):
+        return "RgbOnchainSwapStatus(id={}, pair={}, status={}, state={}, from_amount={}, to_amount={}, asset_id={}, network_fee_sat={}, txid={}, confirmations={}, expires_at={}, offer_expires_at={}, created_at={})".format(
+            self.id,
+            self.pair,
+            self.status,
+            self.state,
+            self.from_amount,
+            self.to_amount,
+            self.asset_id,
+            self.network_fee_sat,
+            self.txid,
+            self.confirmations,
+            self.expires_at,
+            self.offer_expires_at,
+            self.created_at,
+        )
+
+    def __eq__(self, other):
+        if self.id != other.id:
+            return False
+        if self.pair != other.pair:
+            return False
+        if self.status != other.status:
+            return False
+        if self.state != other.state:
+            return False
+        if self.from_amount != other.from_amount:
+            return False
+        if self.to_amount != other.to_amount:
+            return False
+        if self.asset_id != other.asset_id:
+            return False
+        if self.network_fee_sat != other.network_fee_sat:
+            return False
+        if self.txid != other.txid:
+            return False
+        if self.confirmations != other.confirmations:
+            return False
+        if self.expires_at != other.expires_at:
+            return False
+        if self.offer_expires_at != other.offer_expires_at:
+            return False
+        if self.created_at != other.created_at:
+            return False
+        return True
+
+
+class _UniffiConverterTypeRgbOnchainSwapStatus(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RgbOnchainSwapStatus(
+            id=_UniffiConverterString.read(buf),
+            pair=_UniffiConverterString.read(buf),
+            status=_UniffiConverterTypeRgbOnchainSwapState.read(buf),
+            state=_UniffiConverterString.read(buf),
+            from_amount=_UniffiConverterUInt64.read(buf),
+            to_amount=_UniffiConverterUInt64.read(buf),
+            asset_id=_UniffiConverterString.read(buf),
+            network_fee_sat=_UniffiConverterUInt64.read(buf),
+            txid=_UniffiConverterOptionalString.read(buf),
+            confirmations=_UniffiConverterUInt32.read(buf),
+            expires_at=_UniffiConverterInt64.read(buf),
+            offer_expires_at=_UniffiConverterInt64.read(buf),
+            created_at=_UniffiConverterInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiConverterString.check_lower(value.id)
+        _UniffiConverterString.check_lower(value.pair)
+        _UniffiConverterTypeRgbOnchainSwapState.check_lower(value.status)
+        _UniffiConverterString.check_lower(value.state)
+        _UniffiConverterUInt64.check_lower(value.from_amount)
+        _UniffiConverterUInt64.check_lower(value.to_amount)
+        _UniffiConverterString.check_lower(value.asset_id)
+        _UniffiConverterUInt64.check_lower(value.network_fee_sat)
+        _UniffiConverterOptionalString.check_lower(value.txid)
+        _UniffiConverterUInt32.check_lower(value.confirmations)
+        _UniffiConverterInt64.check_lower(value.expires_at)
+        _UniffiConverterInt64.check_lower(value.offer_expires_at)
+        _UniffiConverterInt64.check_lower(value.created_at)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiConverterString.write(value.id, buf)
+        _UniffiConverterString.write(value.pair, buf)
+        _UniffiConverterTypeRgbOnchainSwapState.write(value.status, buf)
+        _UniffiConverterString.write(value.state, buf)
+        _UniffiConverterUInt64.write(value.from_amount, buf)
+        _UniffiConverterUInt64.write(value.to_amount, buf)
+        _UniffiConverterString.write(value.asset_id, buf)
+        _UniffiConverterUInt64.write(value.network_fee_sat, buf)
+        _UniffiConverterOptionalString.write(value.txid, buf)
+        _UniffiConverterUInt32.write(value.confirmations, buf)
+        _UniffiConverterInt64.write(value.expires_at, buf)
+        _UniffiConverterInt64.write(value.offer_expires_at, buf)
+        _UniffiConverterInt64.write(value.created_at, buf)
+
+
 class RgbPsbtParams:
     output_address: "str"
     funding: "RgbSpendFunding"
@@ -12315,126 +12395,6 @@ class _UniffiConverterTypeAsset(_UniffiConverterRustBuffer):
             _UniffiConverterString.write(value.token_id, buf)
 
 
-class AtomicAmountDirection(enum.Enum):
-    FROM = 0
-
-    TO = 1
-
-
-class _UniffiConverterTypeAtomicAmountDirection(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        variant = buf.read_i32()
-        if variant == 1:
-            return AtomicAmountDirection.FROM
-        if variant == 2:
-            return AtomicAmountDirection.TO
-        raise InternalError("Raw enum value doesn't match any cases")
-
-    @staticmethod
-    def check_lower(value):
-        if value == AtomicAmountDirection.FROM:
-            return
-        if value == AtomicAmountDirection.TO:
-            return
-        raise ValueError(value)
-
-    @staticmethod
-    def write(value, buf):
-        if value == AtomicAmountDirection.FROM:
-            buf.write_i32(1)
-        if value == AtomicAmountDirection.TO:
-            buf.write_i32(2)
-
-
-class AtomicSwapState(enum.Enum):
-    CREATED = 0
-
-    REQUESTED = 1
-
-    PROPOSED = 2
-
-    MEMPOOL = 3
-
-    CONFIRMED = 4
-
-    CLAIMED = 5
-
-    EXPIRED = 6
-
-    CANCELLED = 7
-
-    FAILED = 8
-
-
-class _UniffiConverterTypeAtomicSwapState(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        variant = buf.read_i32()
-        if variant == 1:
-            return AtomicSwapState.CREATED
-        if variant == 2:
-            return AtomicSwapState.REQUESTED
-        if variant == 3:
-            return AtomicSwapState.PROPOSED
-        if variant == 4:
-            return AtomicSwapState.MEMPOOL
-        if variant == 5:
-            return AtomicSwapState.CONFIRMED
-        if variant == 6:
-            return AtomicSwapState.CLAIMED
-        if variant == 7:
-            return AtomicSwapState.EXPIRED
-        if variant == 8:
-            return AtomicSwapState.CANCELLED
-        if variant == 9:
-            return AtomicSwapState.FAILED
-        raise InternalError("Raw enum value doesn't match any cases")
-
-    @staticmethod
-    def check_lower(value):
-        if value == AtomicSwapState.CREATED:
-            return
-        if value == AtomicSwapState.REQUESTED:
-            return
-        if value == AtomicSwapState.PROPOSED:
-            return
-        if value == AtomicSwapState.MEMPOOL:
-            return
-        if value == AtomicSwapState.CONFIRMED:
-            return
-        if value == AtomicSwapState.CLAIMED:
-            return
-        if value == AtomicSwapState.EXPIRED:
-            return
-        if value == AtomicSwapState.CANCELLED:
-            return
-        if value == AtomicSwapState.FAILED:
-            return
-        raise ValueError(value)
-
-    @staticmethod
-    def write(value, buf):
-        if value == AtomicSwapState.CREATED:
-            buf.write_i32(1)
-        if value == AtomicSwapState.REQUESTED:
-            buf.write_i32(2)
-        if value == AtomicSwapState.PROPOSED:
-            buf.write_i32(3)
-        if value == AtomicSwapState.MEMPOOL:
-            buf.write_i32(4)
-        if value == AtomicSwapState.CONFIRMED:
-            buf.write_i32(5)
-        if value == AtomicSwapState.CLAIMED:
-            buf.write_i32(6)
-        if value == AtomicSwapState.EXPIRED:
-            buf.write_i32(7)
-        if value == AtomicSwapState.CANCELLED:
-            buf.write_i32(8)
-        if value == AtomicSwapState.FAILED:
-            buf.write_i32(9)
-
-
 class BitcoinChain(enum.Enum):
     BITCOIN = 0
 
@@ -13411,6 +13371,126 @@ class _UniffiConverterTypeRfqState(_UniffiConverterRustBuffer):
         if value == RfqState.REFUNDED:
             buf.write_i32(8)
         if value == RfqState.STUCK:
+            buf.write_i32(9)
+
+
+class RgbOnchainAmountDirection(enum.Enum):
+    FROM = 0
+
+    TO = 1
+
+
+class _UniffiConverterTypeRgbOnchainAmountDirection(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return RgbOnchainAmountDirection.FROM
+        if variant == 2:
+            return RgbOnchainAmountDirection.TO
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value == RgbOnchainAmountDirection.FROM:
+            return
+        if value == RgbOnchainAmountDirection.TO:
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value == RgbOnchainAmountDirection.FROM:
+            buf.write_i32(1)
+        if value == RgbOnchainAmountDirection.TO:
+            buf.write_i32(2)
+
+
+class RgbOnchainSwapState(enum.Enum):
+    CREATED = 0
+
+    REQUESTED = 1
+
+    PROPOSED = 2
+
+    MEMPOOL = 3
+
+    CONFIRMED = 4
+
+    CLAIMED = 5
+
+    EXPIRED = 6
+
+    CANCELLED = 7
+
+    FAILED = 8
+
+
+class _UniffiConverterTypeRgbOnchainSwapState(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return RgbOnchainSwapState.CREATED
+        if variant == 2:
+            return RgbOnchainSwapState.REQUESTED
+        if variant == 3:
+            return RgbOnchainSwapState.PROPOSED
+        if variant == 4:
+            return RgbOnchainSwapState.MEMPOOL
+        if variant == 5:
+            return RgbOnchainSwapState.CONFIRMED
+        if variant == 6:
+            return RgbOnchainSwapState.CLAIMED
+        if variant == 7:
+            return RgbOnchainSwapState.EXPIRED
+        if variant == 8:
+            return RgbOnchainSwapState.CANCELLED
+        if variant == 9:
+            return RgbOnchainSwapState.FAILED
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value == RgbOnchainSwapState.CREATED:
+            return
+        if value == RgbOnchainSwapState.REQUESTED:
+            return
+        if value == RgbOnchainSwapState.PROPOSED:
+            return
+        if value == RgbOnchainSwapState.MEMPOOL:
+            return
+        if value == RgbOnchainSwapState.CONFIRMED:
+            return
+        if value == RgbOnchainSwapState.CLAIMED:
+            return
+        if value == RgbOnchainSwapState.EXPIRED:
+            return
+        if value == RgbOnchainSwapState.CANCELLED:
+            return
+        if value == RgbOnchainSwapState.FAILED:
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value == RgbOnchainSwapState.CREATED:
+            buf.write_i32(1)
+        if value == RgbOnchainSwapState.REQUESTED:
+            buf.write_i32(2)
+        if value == RgbOnchainSwapState.PROPOSED:
+            buf.write_i32(3)
+        if value == RgbOnchainSwapState.MEMPOOL:
+            buf.write_i32(4)
+        if value == RgbOnchainSwapState.CONFIRMED:
+            buf.write_i32(5)
+        if value == RgbOnchainSwapState.CLAIMED:
+            buf.write_i32(6)
+        if value == RgbOnchainSwapState.EXPIRED:
+            buf.write_i32(7)
+        if value == RgbOnchainSwapState.CANCELLED:
+            buf.write_i32(8)
+        if value == RgbOnchainSwapState.FAILED:
             buf.write_i32(9)
 
 
@@ -15002,28 +15082,6 @@ class _UniffiConverterSequenceTypeSwap(_UniffiConverterRustBuffer):
         return [_UniffiConverterTypeSwap.read(buf) for i in range(count)]
 
 
-class _UniffiConverterSequenceTypeAtomicOutpoint(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, value):
-        for item in value:
-            _UniffiConverterTypeAtomicOutpoint.check_lower(item)
-
-    @classmethod
-    def write(cls, value, buf):
-        items = len(value)
-        buf.write_i32(items)
-        for item in value:
-            _UniffiConverterTypeAtomicOutpoint.write(item, buf)
-
-    @classmethod
-    def read(cls, buf):
-        count = buf.read_i32()
-        if count < 0:
-            raise InternalError("Unexpected negative sequence length")
-
-        return [_UniffiConverterTypeAtomicOutpoint.read(buf) for i in range(count)]
-
-
 class _UniffiConverterSequenceTypeCardMarket(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, value):
@@ -15090,6 +15148,28 @@ class _UniffiConverterSequenceTypeRgbAllocation(_UniffiConverterRustBuffer):
         return [_UniffiConverterTypeRgbAllocation.read(buf) for i in range(count)]
 
 
+class _UniffiConverterSequenceTypeRgbOnchainOutpoint(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiConverterTypeRgbOnchainOutpoint.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiConverterTypeRgbOnchainOutpoint.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [_UniffiConverterTypeRgbOnchainOutpoint.read(buf) for i in range(count)]
+
+
 class _UniffiConverterSequenceTypeSwapEvent(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, value):
@@ -15154,38 +15234,6 @@ class _UniffiConverterSequenceTypeSwapRestoreResponse(_UniffiConverterRustBuffer
             raise InternalError("Unexpected negative sequence length")
 
         return [_UniffiConverterTypeSwapRestoreResponse.read(buf) for i in range(count)]
-
-
-class _UniffiConverterMapStringTypeAtomicPair(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, items):
-        for key, value in items.items():
-            _UniffiConverterString.check_lower(key)
-            _UniffiConverterTypeAtomicPair.check_lower(value)
-
-    @classmethod
-    def write(cls, items, buf):
-        buf.write_i32(len(items))
-        for key, value in items.items():
-            _UniffiConverterString.write(key, buf)
-            _UniffiConverterTypeAtomicPair.write(value, buf)
-
-    @classmethod
-    def read(cls, buf):
-        count = buf.read_i32()
-        if count < 0:
-            raise InternalError("Unexpected negative map size")
-
-        # It would be nice to use a dict comprehension,
-        # but in Python 3.7 and before the evaluation order is not according to spec,
-        # so we we're reading the value before the key.
-        # This loop makes the order explicit: first reading the key, then the value.
-        d = {}
-        for i in range(count):
-            key = _UniffiConverterString.read(buf)
-            val = _UniffiConverterTypeAtomicPair.read(buf)
-            d[key] = val
-        return d
 
 
 class _UniffiConverterMapStringTypeChainPair(_UniffiConverterRustBuffer):
@@ -15284,6 +15332,38 @@ class _UniffiConverterMapStringTypeReversePair(_UniffiConverterRustBuffer):
         return d
 
 
+class _UniffiConverterMapStringTypeRgbOnchainPair(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, items):
+        for key, value in items.items():
+            _UniffiConverterString.check_lower(key)
+            _UniffiConverterTypeRgbOnchainPair.check_lower(value)
+
+    @classmethod
+    def write(cls, items, buf):
+        buf.write_i32(len(items))
+        for key, value in items.items():
+            _UniffiConverterString.write(key, buf)
+            _UniffiConverterTypeRgbOnchainPair.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative map size")
+
+        # It would be nice to use a dict comprehension,
+        # but in Python 3.7 and before the evaluation order is not according to spec,
+        # so we we're reading the value before the key.
+        # This loop makes the order explicit: first reading the key, then the value.
+        d = {}
+        for i in range(count):
+            key = _UniffiConverterString.read(buf)
+            val = _UniffiConverterTypeRgbOnchainPair.read(buf)
+            d[key] = val
+        return d
+
+
 class _UniffiConverterMapStringTypeSubmarinePair(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, items):
@@ -15312,38 +15392,6 @@ class _UniffiConverterMapStringTypeSubmarinePair(_UniffiConverterRustBuffer):
         for i in range(count):
             key = _UniffiConverterString.read(buf)
             val = _UniffiConverterTypeSubmarinePair.read(buf)
-            d[key] = val
-        return d
-
-
-class _UniffiConverterMapStringMapStringTypeAtomicPair(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, items):
-        for key, value in items.items():
-            _UniffiConverterString.check_lower(key)
-            _UniffiConverterMapStringTypeAtomicPair.check_lower(value)
-
-    @classmethod
-    def write(cls, items, buf):
-        buf.write_i32(len(items))
-        for key, value in items.items():
-            _UniffiConverterString.write(key, buf)
-            _UniffiConverterMapStringTypeAtomicPair.write(value, buf)
-
-    @classmethod
-    def read(cls, buf):
-        count = buf.read_i32()
-        if count < 0:
-            raise InternalError("Unexpected negative map size")
-
-        # It would be nice to use a dict comprehension,
-        # but in Python 3.7 and before the evaluation order is not according to spec,
-        # so we we're reading the value before the key.
-        # This loop makes the order explicit: first reading the key, then the value.
-        d = {}
-        for i in range(count):
-            key = _UniffiConverterString.read(buf)
-            val = _UniffiConverterMapStringTypeAtomicPair.read(buf)
             d[key] = val
         return d
 
@@ -15408,6 +15456,38 @@ class _UniffiConverterMapStringMapStringTypeReversePair(_UniffiConverterRustBuff
         for i in range(count):
             key = _UniffiConverterString.read(buf)
             val = _UniffiConverterMapStringTypeReversePair.read(buf)
+            d[key] = val
+        return d
+
+
+class _UniffiConverterMapStringMapStringTypeRgbOnchainPair(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, items):
+        for key, value in items.items():
+            _UniffiConverterString.check_lower(key)
+            _UniffiConverterMapStringTypeRgbOnchainPair.check_lower(value)
+
+    @classmethod
+    def write(cls, items, buf):
+        buf.write_i32(len(items))
+        for key, value in items.items():
+            _UniffiConverterString.write(key, buf)
+            _UniffiConverterMapStringTypeRgbOnchainPair.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative map size")
+
+        # It would be nice to use a dict comprehension,
+        # but in Python 3.7 and before the evaluation order is not according to spec,
+        # so we we're reading the value before the key.
+        # This loop makes the order explicit: first reading the key, then the value.
+        d = {}
+        for i in range(count):
+            key = _UniffiConverterString.read(buf)
+            val = _UniffiConverterMapStringTypeRgbOnchainPair.read(buf)
             d[key] = val
         return d
 
@@ -18404,21 +18484,19 @@ class SwapClientProtocol(typing.Protocol):
 
     def atomic_complete(self, swap_id: "str", completion_json: "str"):
         """
-        Post the wallet's signed `OnchainSwapCompletion` JSON; the maker signs
-        last and broadcasts.
+        @deprecated Renamed to `rgb_onchain_complete`.
         """
 
         raise NotImplementedError
 
     def atomic_quote(
         self,
-        request: "AtomicQuoteRequest",
-        expectations: "AtomicQuoteExpectations",
+        request: "RgbOnchainQuoteRequest",
+        expectations: "RgbOnchainQuoteExpectations",
         now_secs: "int",
     ):
         """
-        Quote an atomic swap and verify it against `request` and
-        `expectations` at `now_secs` (unix seconds).
+        @deprecated Renamed to `rgb_onchain_quote`.
         """
 
         raise NotImplementedError
@@ -18427,15 +18505,10 @@ class SwapClientProtocol(typing.Protocol):
         self,
         swap_id: "str",
         request_json: "str",
-        wallet_outpoints: "typing.List[AtomicOutpoint]",
+        wallet_outpoints: "typing.List[RgbOnchainOutpoint]",
     ):
         """
-        Post the wallet's `OnchainSwapRequest` JSON; returns the maker's
-        unsigned proposal.
-
-        `wallet_outpoints` is every outpoint the wallet holds (rgb-lib's
-        `list_unspents`). A proposal listing any of them as the maker's is
-        refused: rgb-lib before kaleidoswap/rgb-lib#18 would sign it away.
+        @deprecated Renamed to `rgb_onchain_request`.
         """
 
         raise NotImplementedError
@@ -18497,14 +18570,14 @@ class SwapClientProtocol(typing.Protocol):
         self,
     ):
         """
-        `GET /v2/swap/atomic/pairs`: from currency -> to currency -> card.
+        @deprecated Renamed to `rgb_onchain_pairs`.
         """
 
         raise NotImplementedError
 
     def get_atomic_swap(self, swap_id: "str"):
         """
-        `GET /v2/swap/atomic/{id}`. Poll until the status is terminal.
+        @deprecated Renamed to `rgb_onchain_swap`.
         """
 
         raise NotImplementedError
@@ -18657,6 +18730,60 @@ class SwapClientProtocol(typing.Protocol):
         """
         `GET /v1/rfq/{rfq_id}`. `None` for an id the maker never issued. Poll
         until the state is terminal.
+        """
+
+        raise NotImplementedError
+
+    def rgb_onchain_complete(self, swap_id: "str", completion_json: "str"):
+        """
+        Post the wallet's signed `OnchainSwapCompletion` JSON; the maker signs
+        last and broadcasts.
+        """
+
+        raise NotImplementedError
+
+    def rgb_onchain_pairs(
+        self,
+    ):
+        """
+        `GET /v2/swap/atomic/pairs`: from currency -> to currency -> card.
+        """
+
+        raise NotImplementedError
+
+    def rgb_onchain_quote(
+        self,
+        request: "RgbOnchainQuoteRequest",
+        expectations: "RgbOnchainQuoteExpectations",
+        now_secs: "int",
+    ):
+        """
+        Quote an on-chain RGB swap and verify it against `request` and
+        `expectations` at `now_secs` (unix seconds).
+        """
+
+        raise NotImplementedError
+
+    def rgb_onchain_request(
+        self,
+        swap_id: "str",
+        request_json: "str",
+        wallet_outpoints: "typing.List[RgbOnchainOutpoint]",
+    ):
+        """
+        Post the wallet's `OnchainSwapRequest` JSON; returns the maker's
+        unsigned proposal.
+
+        `wallet_outpoints` is every outpoint the wallet holds (rgb-lib's
+        `list_unspents`). A proposal listing any of them as the maker's is
+        refused: rgb-lib before kaleidoswap/rgb-lib#18 would sign it away.
+        """
+
+        raise NotImplementedError
+
+    def rgb_onchain_swap(self, swap_id: "str"):
+        """
+        `GET /v2/swap/atomic/{id}`. Poll until the status is terminal.
         """
 
         raise NotImplementedError
@@ -18882,10 +19009,9 @@ class SwapClient:
 
     async def atomic_complete(
         self, swap_id: "str", completion_json: "str"
-    ) -> "AtomicCompletion":
+    ) -> "RgbOnchainCompletion":
         """
-        Post the wallet's signed `OnchainSwapCompletion` JSON; the maker signs
-        last and broadcasts.
+        @deprecated Renamed to `rgb_onchain_complete`.
         """
 
         _UniffiConverterString.check_lower(swap_id)
@@ -18902,40 +19028,39 @@ class SwapClient:
             _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
             _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
             # lift function
-            _UniffiConverterTypeAtomicCompletion.lift,
+            _UniffiConverterTypeRgbOnchainCompletion.lift,
             # Error FFI converter
             _UniffiConverterTypeError,
         )
 
     async def atomic_quote(
         self,
-        request: "AtomicQuoteRequest",
-        expectations: "AtomicQuoteExpectations",
+        request: "RgbOnchainQuoteRequest",
+        expectations: "RgbOnchainQuoteExpectations",
         now_secs: "int",
-    ) -> "AtomicQuote":
+    ) -> "RgbOnchainQuote":
         """
-        Quote an atomic swap and verify it against `request` and
-        `expectations` at `now_secs` (unix seconds).
+        @deprecated Renamed to `rgb_onchain_quote`.
         """
 
-        _UniffiConverterTypeAtomicQuoteRequest.check_lower(request)
+        _UniffiConverterTypeRgbOnchainQuoteRequest.check_lower(request)
 
-        _UniffiConverterTypeAtomicQuoteExpectations.check_lower(expectations)
+        _UniffiConverterTypeRgbOnchainQuoteExpectations.check_lower(expectations)
 
         _UniffiConverterUInt64.check_lower(now_secs)
 
         return await _uniffi_rust_call_async(
             _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_atomic_quote(
                 self._uniffi_clone_pointer(),
-                _UniffiConverterTypeAtomicQuoteRequest.lower(request),
-                _UniffiConverterTypeAtomicQuoteExpectations.lower(expectations),
+                _UniffiConverterTypeRgbOnchainQuoteRequest.lower(request),
+                _UniffiConverterTypeRgbOnchainQuoteExpectations.lower(expectations),
                 _UniffiConverterUInt64.lower(now_secs),
             ),
             _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
             _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
             _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
             # lift function
-            _UniffiConverterTypeAtomicQuote.lift,
+            _UniffiConverterTypeRgbOnchainQuote.lift,
             # Error FFI converter
             _UniffiConverterTypeError,
         )
@@ -18944,35 +19069,30 @@ class SwapClient:
         self,
         swap_id: "str",
         request_json: "str",
-        wallet_outpoints: "typing.List[AtomicOutpoint]",
-    ) -> "AtomicProposal":
+        wallet_outpoints: "typing.List[RgbOnchainOutpoint]",
+    ) -> "RgbOnchainProposal":
         """
-        Post the wallet's `OnchainSwapRequest` JSON; returns the maker's
-        unsigned proposal.
-
-        `wallet_outpoints` is every outpoint the wallet holds (rgb-lib's
-        `list_unspents`). A proposal listing any of them as the maker's is
-        refused: rgb-lib before kaleidoswap/rgb-lib#18 would sign it away.
+        @deprecated Renamed to `rgb_onchain_request`.
         """
 
         _UniffiConverterString.check_lower(swap_id)
 
         _UniffiConverterString.check_lower(request_json)
 
-        _UniffiConverterSequenceTypeAtomicOutpoint.check_lower(wallet_outpoints)
+        _UniffiConverterSequenceTypeRgbOnchainOutpoint.check_lower(wallet_outpoints)
 
         return await _uniffi_rust_call_async(
             _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_atomic_request(
                 self._uniffi_clone_pointer(),
                 _UniffiConverterString.lower(swap_id),
                 _UniffiConverterString.lower(request_json),
-                _UniffiConverterSequenceTypeAtomicOutpoint.lower(wallet_outpoints),
+                _UniffiConverterSequenceTypeRgbOnchainOutpoint.lower(wallet_outpoints),
             ),
             _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
             _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
             _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
             # lift function
-            _UniffiConverterTypeAtomicProposal.lift,
+            _UniffiConverterTypeRgbOnchainProposal.lift,
             # Error FFI converter
             _UniffiConverterTypeError,
         )
@@ -19127,9 +19247,9 @@ class SwapClient:
 
     async def get_atomic_pairs(
         self,
-    ) -> "dict[str, dict[str, AtomicPair]]":
+    ) -> "dict[str, dict[str, RgbOnchainPair]]":
         """
-        `GET /v2/swap/atomic/pairs`: from currency -> to currency -> card.
+        @deprecated Renamed to `rgb_onchain_pairs`.
         """
 
         return await _uniffi_rust_call_async(
@@ -19140,14 +19260,14 @@ class SwapClient:
             _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
             _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
             # lift function
-            _UniffiConverterMapStringMapStringTypeAtomicPair.lift,
+            _UniffiConverterMapStringMapStringTypeRgbOnchainPair.lift,
             # Error FFI converter
             _UniffiConverterTypeError,
         )
 
-    async def get_atomic_swap(self, swap_id: "str") -> "AtomicSwapStatus":
+    async def get_atomic_swap(self, swap_id: "str") -> "RgbOnchainSwapStatus":
         """
-        `GET /v2/swap/atomic/{id}`. Poll until the status is terminal.
+        @deprecated Renamed to `rgb_onchain_swap`.
         """
 
         _UniffiConverterString.check_lower(swap_id)
@@ -19160,7 +19280,7 @@ class SwapClient:
             _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
             _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
             # lift function
-            _UniffiConverterTypeAtomicSwapStatus.lift,
+            _UniffiConverterTypeRgbOnchainSwapStatus.lift,
             # Error FFI converter
             _UniffiConverterTypeError,
         )
@@ -19610,6 +19730,143 @@ class SwapClient:
             _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
             # lift function
             _UniffiConverterOptionalTypeRfqStatus.lift,
+            # Error FFI converter
+            _UniffiConverterTypeError,
+        )
+
+    async def rgb_onchain_complete(
+        self, swap_id: "str", completion_json: "str"
+    ) -> "RgbOnchainCompletion":
+        """
+        Post the wallet's signed `OnchainSwapCompletion` JSON; the maker signs
+        last and broadcasts.
+        """
+
+        _UniffiConverterString.check_lower(swap_id)
+
+        _UniffiConverterString.check_lower(completion_json)
+
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_complete(
+                self._uniffi_clone_pointer(),
+                _UniffiConverterString.lower(swap_id),
+                _UniffiConverterString.lower(completion_json),
+            ),
+            _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
+            # lift function
+            _UniffiConverterTypeRgbOnchainCompletion.lift,
+            # Error FFI converter
+            _UniffiConverterTypeError,
+        )
+
+    async def rgb_onchain_pairs(
+        self,
+    ) -> "dict[str, dict[str, RgbOnchainPair]]":
+        """
+        `GET /v2/swap/atomic/pairs`: from currency -> to currency -> card.
+        """
+
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_pairs(
+                self._uniffi_clone_pointer(),
+            ),
+            _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
+            # lift function
+            _UniffiConverterMapStringMapStringTypeRgbOnchainPair.lift,
+            # Error FFI converter
+            _UniffiConverterTypeError,
+        )
+
+    async def rgb_onchain_quote(
+        self,
+        request: "RgbOnchainQuoteRequest",
+        expectations: "RgbOnchainQuoteExpectations",
+        now_secs: "int",
+    ) -> "RgbOnchainQuote":
+        """
+        Quote an on-chain RGB swap and verify it against `request` and
+        `expectations` at `now_secs` (unix seconds).
+        """
+
+        _UniffiConverterTypeRgbOnchainQuoteRequest.check_lower(request)
+
+        _UniffiConverterTypeRgbOnchainQuoteExpectations.check_lower(expectations)
+
+        _UniffiConverterUInt64.check_lower(now_secs)
+
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_quote(
+                self._uniffi_clone_pointer(),
+                _UniffiConverterTypeRgbOnchainQuoteRequest.lower(request),
+                _UniffiConverterTypeRgbOnchainQuoteExpectations.lower(expectations),
+                _UniffiConverterUInt64.lower(now_secs),
+            ),
+            _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
+            # lift function
+            _UniffiConverterTypeRgbOnchainQuote.lift,
+            # Error FFI converter
+            _UniffiConverterTypeError,
+        )
+
+    async def rgb_onchain_request(
+        self,
+        swap_id: "str",
+        request_json: "str",
+        wallet_outpoints: "typing.List[RgbOnchainOutpoint]",
+    ) -> "RgbOnchainProposal":
+        """
+        Post the wallet's `OnchainSwapRequest` JSON; returns the maker's
+        unsigned proposal.
+
+        `wallet_outpoints` is every outpoint the wallet holds (rgb-lib's
+        `list_unspents`). A proposal listing any of them as the maker's is
+        refused: rgb-lib before kaleidoswap/rgb-lib#18 would sign it away.
+        """
+
+        _UniffiConverterString.check_lower(swap_id)
+
+        _UniffiConverterString.check_lower(request_json)
+
+        _UniffiConverterSequenceTypeRgbOnchainOutpoint.check_lower(wallet_outpoints)
+
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_request(
+                self._uniffi_clone_pointer(),
+                _UniffiConverterString.lower(swap_id),
+                _UniffiConverterString.lower(request_json),
+                _UniffiConverterSequenceTypeRgbOnchainOutpoint.lower(wallet_outpoints),
+            ),
+            _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
+            # lift function
+            _UniffiConverterTypeRgbOnchainProposal.lift,
+            # Error FFI converter
+            _UniffiConverterTypeError,
+        )
+
+    async def rgb_onchain_swap(self, swap_id: "str") -> "RgbOnchainSwapStatus":
+        """
+        `GET /v2/swap/atomic/{id}`. Poll until the status is terminal.
+        """
+
+        _UniffiConverterString.check_lower(swap_id)
+
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_kaleidoswap_fn_method_swapclient_rgb_onchain_swap(
+                self._uniffi_clone_pointer(), _UniffiConverterString.lower(swap_id)
+            ),
+            _UniffiLib.ffi_kaleidoswap_rust_future_poll_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_complete_rust_buffer,
+            _UniffiLib.ffi_kaleidoswap_rust_future_free_rust_buffer,
+            # lift function
+            _UniffiConverterTypeRgbOnchainSwapStatus.lift,
             # Error FFI converter
             _UniffiConverterTypeError,
         )
@@ -20863,8 +21120,6 @@ __all__ = [
     "Amount",
     "AmountSide",
     "Asset",
-    "AtomicAmountDirection",
-    "AtomicSwapState",
     "BitcoinChain",
     "Chain",
     "ClientConnection",
@@ -20878,6 +21133,8 @@ __all__ = [
     "QuoteSwapType",
     "RefusalReason",
     "RfqState",
+    "RgbOnchainAmountDirection",
+    "RgbOnchainSwapState",
     "RgbSpendFunding",
     "Side",
     "SubSwapStates",
@@ -20885,16 +21142,6 @@ __all__ = [
     "SwapPhase",
     "SwapRestoreType",
     "TransactionChain",
-    "AtomicCompletion",
-    "AtomicOutpoint",
-    "AtomicPair",
-    "AtomicPairFees",
-    "AtomicPairLimits",
-    "AtomicProposal",
-    "AtomicQuote",
-    "AtomicQuoteExpectations",
-    "AtomicQuoteRequest",
-    "AtomicSwapStatus",
     "BoltzWsConfig",
     "CardAsset",
     "CardMarket",
@@ -20977,6 +21224,16 @@ __all__ = [
     "RgbCooperativeRefundResponse",
     "RgbLock",
     "RgbLockConsignment",
+    "RgbOnchainCompletion",
+    "RgbOnchainOutpoint",
+    "RgbOnchainPair",
+    "RgbOnchainPairFees",
+    "RgbOnchainPairLimits",
+    "RgbOnchainProposal",
+    "RgbOnchainQuote",
+    "RgbOnchainQuoteExpectations",
+    "RgbOnchainQuoteRequest",
+    "RgbOnchainSwapStatus",
     "RgbPsbtParams",
     "RgbPsbtTemplate",
     "StartOptions",

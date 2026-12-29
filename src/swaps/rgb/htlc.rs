@@ -16,9 +16,9 @@
 //! See `docs/rgb-swaps.md` for the whole flow.
 //!
 //! A spend of an RGB HTLC without the RGB commitment at output 0 **burns the
-//! asset**. The uncolored spend paths ([`super::bitcoin::BtcSwapTx`],
-//! generic cooperative signing, [`super::SwapScript::construct_claim`] and
-//! [`super::SwapScript::construct_refund`]) therefore refuse a script that
+//! asset**. The uncolored spend paths ([`crate::swaps::bitcoin::BtcSwapTx`],
+//! generic cooperative signing, [`crate::swaps::SwapScript::construct_claim`] and
+//! [`crate::swaps::SwapScript::construct_refund`]) therefore refuse a script that
 //! carries an [`RgbHtlcContext`]; [`PreparedRgbSpend`] is the only way out.
 
 use std::collections::HashSet;
@@ -42,12 +42,12 @@ use bitcoin::{
 use secp256k1_musig::{musig, Scalar};
 use serde::{Deserialize, Serialize};
 
-use super::bitcoin::{
-    convert_keypair, convert_public_key, convert_schnorr_signature, BtcSwapScript,
-};
-use super::boltz::{SwapTxKind, SwapType};
 use crate::error::Error;
 use crate::network::BitcoinChain;
+use crate::swaps::bitcoin::{
+    convert_keypair, convert_public_key, convert_schnorr_signature, BtcSwapScript,
+};
+use crate::swaps::boltz::{SwapTxKind, SwapType};
 use crate::util::secrets::rng_32b;
 use crate::util::secrets::Preimage;
 

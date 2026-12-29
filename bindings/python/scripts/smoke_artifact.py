@@ -48,8 +48,9 @@ def main() -> None:
                 "-I",
                 "-c",
                 (
-                    "from kaleidoswap import Preimage; "
-                    "assert len(Preimage().sha256()) == 64"
+                    "import kaleidoswap as sdk; "
+                    "assert len(sdk.Preimage().sha256()) == 64; "
+                    "assert sdk.AtomicQuote is sdk.RgbOnchainQuote"
                 ),
             ],
             check=True,
