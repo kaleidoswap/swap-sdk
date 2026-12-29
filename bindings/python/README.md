@@ -331,27 +331,33 @@ key. A value that cannot be a key is rejected here.
 
 ## Examples
 
-Complete working examples are in the `examples/` directory, in two folders.
+Complete working examples are in two folders, described in
+[their README](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/README.md). The other languages have the same ones under the
+same names.
 
 **`examples/simple/`** uses the high-level `KaleidoSwap` surface: you name what
 you pay and what you receive, and the SDK prices the route, checks the maker's
-response, persists the swap, and claims or refunds on its own. They run against
-the signet maker. Start here.
+response, persists the swap, and claims or refunds on its own. Start here.
 
-- [`simple/submarine.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/submarine.py) - on-chain Bitcoin to a Lightning invoice
-- [`simple/reverse.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/reverse.py) - a Lightning payment to L-BTC on Liquid
-- [`simple/resume.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/resume.py) - finish or refund what a previous run left behind
+- [`simple/submarine.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/submarine.py) - on-chain BTC → a Lightning invoice; refunds on its own if it fails.
+- [`simple/reverse.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/reverse.py) - a Lightning payment → L-BTC on Liquid; claims on its own.
+- [`simple/resume.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/simple/resume.py) - finishes or refunds what a previous run left in the store, then follows the rest.
 
-**`examples/advanced/`** drives the swap engine step by step: create requests,
-scripts, claim and refund transactions, the status WebSocket. Use it when you
-own those steps yourself, or for a route the high-level surface does not serve
-yet. These run against regtest.
+**`examples/advanced/`** drives the swap engine step by step: pair cards, create
+requests, scripts, claim and refund transactions. Use it when you own those
+steps yourself, or for a route the high-level surface does not serve yet.
 
-- [`advanced/submarine.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/submarine.py) - Bitcoin to Lightning
-- [`advanced/reverse.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/reverse.py) - Lightning to Bitcoin
-- [`advanced/chain.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/chain.py) - Bitcoin to Liquid (and vice versa)
-- [`advanced/corridor_quote.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/corridor_quote.py) - the Arkade Intents corridor
-- [`advanced/rgb_spend.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/rgb_spend.py) - claim and refund helpers for an rgb-lib wallet
+- [`advanced/pairs.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/pairs.py) - prints every route the maker will trade, and on what terms.
+- [`advanced/submarine.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/submarine.py) - on-chain BTC → a Lightning invoice. Prints what to fund; refunds if the maker cannot pay.
+- [`advanced/reverse.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/reverse.py) - a Lightning payment → on-chain BTC. Claims once the lockup confirms.
+- [`advanced/chain.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/chain.py) - on-chain BTC → L-BTC on Liquid. Prints what to fund; claims, or refunds.
+- [`advanced/lusdt_submarine.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/lusdt_submarine.py) - L-USDT on Liquid → a Lightning invoice.
+- [`advanced/lusdt_reverse.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/lusdt_reverse.py) - a Lightning payment → L-USDT on Liquid. Your Liquid wallet pays the claim's fee.
+- [`advanced/corridor.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/corridor.py) - quotes the Arkade Intents corridor both ways. Funds nothing.
+- [`advanced/rgb_htlc.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/rgb_htlc.py) - claim and refund helpers for a USDT-RGB swap over Lightning. Not a live swap.
+- [`advanced/rgb_onchain.py`](https://github.com/kaleidoswap/swap-sdk/blob/trunk/bindings/python/examples/advanced/rgb_onchain.py) - quotes, checks and tracks an on-chain BTC ↔ USDT-RGB swap; rgb-lib signs.
+
+Both run against the signet maker.
 
 ## USDT-RGB swaps
 
@@ -411,6 +417,6 @@ use a higher spend rate and wallet BTC inputs when needed. A maker fee quote
 does not guarantee confirmation before the timeout. Contract-id chunk dashes
 are cosmetic; pin a valid id from your trusted wallet or asset registry.
 
-[The adapter example](examples/advanced/rgb_spend.py) demonstrates both spend directions.
+[The adapter example](examples/advanced/rgb_htlc.py) demonstrates both spend directions.
 It requires an application-provided RGB wallet adapter. Actual RGB wallet validation
-is recorded in the [native regtest example](../../examples/rgb-regtest/README.md).
+is recorded in the [native regtest example](../../regtest/rgb/README.md).

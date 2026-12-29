@@ -78,7 +78,7 @@ programs for the high-level surface below (`simple/`) and for the engine
 
 ```sh
 npm install && npm run build   # the examples import this build
-cd examples && npm install && node advanced/01-pairs.ts
+cd examples && npm install && node advanced/pairs.ts
 ```
 
 `"regtest"` resolves to `http://localhost:9001/v2` and needs this
@@ -860,9 +860,9 @@ and rgb-lib before claiming. Refunds wait for the timeout; claims must confirm
 before it. Insufficient HTLC sats produce `rgb_fee_input_required`; prepare with
 caller inputs instead.
 
-See [the wallet adapter example](examples/advanced/05-rgb-spend.ts) and
+See [the wallet adapter example](examples/advanced/rgb_htlc.ts) and
 [the RGB swap guide](../docs/rgb-swaps.md). The adapter is a coordination example;
-the [native regtest example](../examples/rgb-regtest/README.md) records actual RGB wallet validation.
+the [native regtest example](../regtest/rgb/README.md) records actual RGB wallet validation.
 
 Submarine BTC collateral is capped at 1000 sats by default, independently of
 `maxFee`/`max_fee`. The maker receives all of it on a successful claim. Choose
@@ -1046,8 +1046,8 @@ as BOLT12 offer creation and legacy flat/Arkade chain responses.
 Maintainers with access to the maker source can refresh or check the snapshot:
 
 ```bash
-uv run scripts/update_maker_swap_schema.py --check
-uv run scripts/update_maker_swap_schema.py --revision main
+uv run scripts/checks/update_maker_swap_schema.py --check
+uv run scripts/checks/update_maker_swap_schema.py --revision main
 node typescript-sdk/scripts/check-swap-schema.mjs
 ```
 

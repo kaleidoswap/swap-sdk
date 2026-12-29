@@ -1,172 +1,164 @@
-import kaleidoswap
-import asyncio
-from datetime import datetime
+"""Chain swap with the engine: on-chain BTC -> L-BTC on Liquid.
 
-electrum_btc = kaleidoswap.ClientConnection.ELECTRUM(
-    kaleidoswap.ElectrumBuilder(url="localhost:19001", tls=False)
+You lock bitcoin, the maker locks L-BTC against the same preimage, and we claim
+it; if the maker never does, we refund the bitcoin. The two legs have
+independent keys, so one swap takes two swap indexes: `KALEIDO_SWAP_INDEX`
+claims and the next one refunds. The SDK owns no wallet, so it prints what to
+fund.
+
+    KALEIDO_SWAP_MNEMONIC="…12 words…" LIQUID_CLAIM_ADDRESS="tlq1…" \\
+    REFUND_ADDRESS="tb1…" python examples/advanced/chain.py
+"""
+
+import asyncio
+
+import kaleidoswap as sdk
+
+from common import (
+    api_client,
+    bitcoin_address,
+    chain_client,
+    check_limits,
+    liquid_address,
+    network,
+    optional_int,
+    save_swap,
+    swap_keys,
+    wait_for_any,
+    wait_for_status,
 )
-electrum_lbtc = kaleidoswap.ClientConnection.ELECTRUM(
-    kaleidoswap.ElectrumBuilder(url="localhost:19002", tls=False)
-)
-network = kaleidoswap.Network.REGTEST
-chain_client = kaleidoswap.ChainClient(
-    kaleidoswap.ClientConfig(
-        network=network, bitcoin=electrum_btc, liquid=electrum_lbtc
-    )
-)
+
+# Liquid blocks the maker's lock must have left before its timeout when we fund.
+MIN_CLAIM_HEADROOM_BLOCKS = 120
 
 
 async def main():
-    # Initialize the Boltz API client
-    boltz_api = kaleidoswap.SwapClient.default(network)
+    net = network()
+    bitcoin = sdk.btc_chain_from_network(net)
+    liquid = sdk.lbtc_chain_from_network(net)
+    api = api_client(net)
+    chain = chain_client(net)
+    amount = optional_int("LOCKUP_AMOUNT_SATS", 50_000)
+    claim_address = liquid_address("LIQUID_CLAIM_ADDRESS", net)
+    refund_address = bitcoin_address("REFUND_ADDRESS", net)
+    swap_index, master = swap_keys(net)
+    claim_key = master.derive_swap_key(swap_index)
+    refund_key = master.derive_swap_key(swap_index + 1)
+    preimage = master.derive_preimage(swap_index)
 
-    btc_chain = kaleidoswap.btc_chain_from_network(network)
-    lbtc_chain = kaleidoswap.lbtc_chain_from_network(network)
+    # Passing the card's hash back is what holds the maker to these terms.
+    card = (await api.get_chain_pairs()).pairs.get("BTC", {}).get("L-BTC")
+    if card is None:
+        raise SystemExit("the maker does not advertise the BTC -> L-BTC chain pair")
+    check_limits(amount, card.limits)
 
-    from_chain = btc_chain
-    to_chain = lbtc_chain
-
-    # Initialize WebSocket client
-    ws_client = boltz_api.ws()
-
-    # Generate a new key pair for the swap
-    claim_keys = kaleidoswap.KeyPair()
-    refund_keys = kaleidoswap.KeyPair()
-
-    # Get the amount to swap from user
-    amount = int(input("Enter amount in sats to swap: "))
-    claim_address = input(
-        f"Enter claim address for {'liquid' if to_chain.is_liquid() else 'bitcoin'}: "
+    # Returns only a response whose lockup we can refund and whose other leg we
+    # can claim, for the amounts the card gives.
+    response = await api.create_chain_swap(
+        sdk.CreateChainRequest(
+            _from=bitcoin,
+            to=liquid,
+            preimage_hash=preimage.sha256(),
+            claim_public_key=claim_key.public(),
+            refund_public_key=refund_key.public(),
+            user_lock_amount=amount,
+            pair_hash=card.hash,
+        )
     )
-
-    # Generate a preimage for the swap
-    preimage = kaleidoswap.Preimage()
-
-    # Create a chain swap request
-    request = kaleidoswap.CreateChainRequest(
-        _from=from_chain,
-        to=to_chain,
-        preimage_hash=preimage.sha256(),
-        claim_public_key=claim_keys.public(),
-        refund_public_key=refund_keys.public(),
-        user_lock_amount=amount,
+    # Our own chain tips, never the maker's: the L-BTC leg must leave time to
+    # claim, and our refund must open only after it.
+    sdk.validate_chain_timeout_headroom(
+        response,
+        bitcoin,
+        await chain.bitcoin_tip_height(),
+        liquid,
+        await chain.liquid_tip_height(),
+        MIN_CLAIM_HEADROOM_BLOCKS,
     )
+    lockup_script = sdk.SwapScript.from_chain(
+        bitcoin, sdk.Side.LOCKUP, response.lockup_details, refund_key.public()
+    )
+    claim_script = sdk.SwapScript.from_chain(
+        liquid, sdk.Side.CLAIM, response.claim_details, claim_key.public()
+    )
+    saved = save_swap(net, swap_index, response)
 
-    print("\n=== Creating Chain Swap ===")
-    response = await boltz_api.create_chain_swap(request)
-    swap_id = response.id
-    print(f"Swap ID: {swap_id}")
-    print(f"Lockup Address: {response.lockup_details.lockup_address}")
-    print(f"Claim Address: {claim_address}")
-
-    print("\n=== Instructions ===")
+    print(f"swap id:      {response.id}")
+    print(f"swap indexes: {swap_index} and {swap_index + 1}  (never reuse either)")
+    print(f"saved to:     {saved}")
     print(
-        f"1. Send {amount} sats to the lockup address: {response.lockup_details.lockup_address}"
+        f"\nFund exactly {response.lockup_details.amount} sat to:\n"
+        f"  {response.lockup_details.lockup_address}\n"
     )
-    print("2. Wait for the swap to be confirmed")
-    print("3. The funds will be sent to the claim address automatically")
-    print("\nMonitoring swap status via WebSocket...")
+    print("Waiting for the maker to lock the L-BTC.")
 
-    asyncio.create_task(ws_client.run_ws_loop())
-
-    lockup_script = kaleidoswap.SwapScript.from_chain(
-        chain=from_chain,
-        side=kaleidoswap.Side.LOCKUP,
-        chain_swap_details=response.lockup_details,
-        our_pubkey=refund_keys.public(),
+    outcome = await wait_for_any(
+        api,
+        response.id,
+        {
+            "transaction.server.confirmed",
+            "transaction.lockupFailed",
+            "transaction.failed",
+            "transaction.refunded",
+            "swap.expired",
+        },
     )
+    if outcome != "transaction.server.confirmed":
+        # Cooperative first; the script path opens at the lockup's timeout.
+        print(f"\n{outcome}: refunding the lockup to {refund_address}")
 
-    claim_script = kaleidoswap.SwapScript.from_chain(
-        chain=to_chain,
-        side=kaleidoswap.Side.CLAIM,
-        chain_swap_details=response.claim_details,
-        our_pubkey=claim_keys.public(),
-    )
-
-    # Monitor the swap status via WebSocket
-    updates = ws_client.updates()
-    await ws_client.subscribe_swap(swap_id)
-    while True:
-        update = await updates.next()
-        status = update.status
-
-        print(f"\n[{datetime.now().strftime('%H:%M:%S')}] Swap Status: {status}")
-
-        if status == "swap.created":
-            print("\n=== Action Required ===")
-            print(
-                f"Please send {amount} sats to: {response.lockup_details.lockup_address}"
-            )
-            print("Waiting for your transaction...")
-
-        elif status == "transaction.mempool":
-            print("Transaction detected in mempool!")
-
-        elif status == "transaction.confirmed":
-            print("Transaction confirmed!")
-
-        elif status == "transaction.server.mempool":
-            print("Server transaction detected in mempool!")
-
-        elif status == "transaction.server.confirmed":
-            print("Server transaction confirmed!")
-
-            # Construct and broadcast claim transaction
-            print("\n=== Constructing Claim Transaction ===")
-
-            claim_params = kaleidoswap.SwapTransactionParams(
-                output_address=claim_address,
-                fee=kaleidoswap.Fee.ABSOLUTE(200),
-                swap_id=swap_id,
-                keys=claim_keys,
-                chain_client=chain_client,
-                boltz_api=boltz_api,
-                options=kaleidoswap.TransactionOptions(
-                    chain_claim=kaleidoswap.ChainClaim(
-                        keys=refund_keys, lockup_script=lockup_script
-                    )
+        def refund_params(cooperative):
+            return sdk.SwapTransactionParams(
+                output_address=refund_address,
+                fee=sdk.Fee.RELATIVE(2.0),
+                swap_id=response.id,
+                keys=refund_key,
+                chain_client=chain,
+                boltz_api=api,
+                options=sdk.TransactionOptions(
+                    cooperative=cooperative, swap_auth=response.swap_auth
                 ),
             )
 
-            claim_tx = await claim_script.construct_claim(preimage, claim_params)
-            print("Claim transaction constructed, broadcasting...")
-            await chain_client.broadcast_tx(claim_tx)
-            print("Claim transaction broadcast!")
+        try:
+            refund = await lockup_script.construct_refund(refund_params(True))
+        except sdk.Error as error:
+            print(f"cooperative refund unavailable ({error}); refunding by script path")
+            refund = await lockup_script.construct_refund(refund_params(False))
+        print(f"\nrefund broadcast: {await chain.broadcast_tx(refund)}")
+        return
 
-        elif status == "transaction.claimed":
-            print("\n=== Success! ===")
-            print("Swap completed successfully!")
-            print(f"Funds have been sent to {claim_address}")
-            break
+    # The claim reveals the preimage, so `construct_claim` checks the maker's
+    # lockup on our own chain client first. A cooperative claim also signs the
+    # maker's claim of our lockup, which is why it takes the refund key.
+    def claim_params(options):
+        return sdk.SwapTransactionParams(
+            output_address=claim_address,
+            fee=sdk.Fee.RELATIVE(0.1),
+            swap_id=response.id,
+            keys=claim_key,
+            chain_client=chain,
+            boltz_api=api,
+            options=options,
+        )
 
-        elif status in ["transaction.lockupFailed", "transaction.failed"]:
-            print("\n=== Swap Failed ===")
-            print("The swap could not be completed")
+    cooperative = sdk.TransactionOptions(
+        cooperative=True,
+        swap_auth=response.swap_auth,
+        chain_claim=sdk.ChainClaim(keys=refund_key, lockup_script=lockup_script),
+    )
+    by_script = sdk.TransactionOptions(cooperative=False, swap_auth=response.swap_auth)
+    try:
+        claim = await claim_script.construct_claim(preimage, claim_params(cooperative))
+    except sdk.Error as error:
+        print(f"cooperative claim unavailable ({error}); claiming by script path")
+        claim = await claim_script.construct_claim(preimage, claim_params(by_script))
+    print(f"\nclaim broadcast: {await chain.broadcast_tx(claim)}")
 
-            # Construct and broadcast refund transaction
-            print("\n=== Constructing Refund Transaction ===")
-
-            refund_address = input("Enter refund address: ")
-
-            refund_params = kaleidoswap.SwapTransactionParams(
-                output_address=refund_address,
-                fee=kaleidoswap.Fee.ABSOLUTE(200),
-                swap_id=swap_id,
-                keys=refund_keys,
-                chain_client=chain_client,
-                boltz_api=boltz_api,
-            )
-
-            refund_tx = await lockup_script.construct_refund(refund_params)
-            print("Refund transaction constructed, broadcasting...")
-            await refund_params.chain_client.broadcast_tx(refund_tx)
-            print("Refund transaction broadcast!")
-            break
-
-        elif status == "swap.expired":
-            print("\n=== Swap Expired ===")
-            print("The swap has expired")
-            break
+    await wait_for_status(api, response.id, "transaction.claimed")
+    print(
+        f"\nDone: {response.claim_details.amount} sat of L-BTC claimed to {claim_address}"
+    )
 
 
 if __name__ == "__main__":

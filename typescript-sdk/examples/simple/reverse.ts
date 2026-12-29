@@ -1,6 +1,6 @@
 /**
  * Reverse swap with the high-level surface: a Lightning payment -> L-BTC.
- * The same flow as ../advanced/03-reverse.ts, which is what this layer replaces.
+ * The same flow as ../advanced/reverse.ts, which pays on-chain BTC.
  *
  *   KALEIDO_SWAP_MNEMONIC="…12 words…" LIQUID_CLAIM_ADDRESS="tlq1…" \
  *     node examples/simple/reverse.ts

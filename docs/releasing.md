@@ -57,7 +57,7 @@ graph, then owns the protected publisher and GitHub-release jobs. The preflight
 rejects a malformed tag, version drift, a commit that is not reachable from
 `trunk`, an occupied enabled-registry version, or an invalid publisher flag.
 It also rejects a commit on which a required trunk check did not pass
-(`scripts/check_commit_checks.py`): wait for the trunk run of the commit to
+(`scripts/release/check_commit_checks.py`): wait for the trunk run of the commit to
 finish, and rerun a cancelled job, before pushing the tag.
 
 The workflow builds five native Python wheels, one Python sdist, and one npm
@@ -109,7 +109,7 @@ Both publisher jobs:
 - authenticate with an API token drawn from the protected `release`
   environment, never from repository-level secrets, and never with basic auth.
 
-`scripts/check_release_workflow.py` enforces that: only `NPM_TOKEN` and
+`scripts/release/check_release_workflow.py` enforces that: only `NPM_TOKEN` and
 `PYPI_TOKEN` may be referenced, only from a job declaring
 `environment: release`, and never from the read-only build or rehearsal
 workflows. A `username:` key is rejected outright.
@@ -153,11 +153,11 @@ bundle. `gh release create` makes a release public before it uploads its assets,
 so a public release alone is not enough. Each attempt logs what it got: the
 HTTP error, or how many of the bundle files are uploaded. A 401 or 403 fails
 at once, because waiting will not fix a token or permission problem. If the
-release job fails, the registry jobs time out and publish nothing. `scripts/check_release_workflow.py` fails if
+release job fails, the registry jobs time out and publish nothing. `scripts/release/check_release_workflow.py` fails if
 either registry job loses that step, runs it after publishing, or gains a
 `needs:` edge that would split the approval.
 
-The production jobs run in this order, and `scripts/check_release_workflow.py`
+The production jobs run in this order, and `scripts/release/check_release_workflow.py`
 fails when this list and the workflow's `needs:` graph disagree. Steps 3 to 5
 start together once approved, and the wait step keeps 4 and 5 behind 3:
 
@@ -296,7 +296,7 @@ for the invariants that replace the no-credential property.
 
 Both secrets live on the `release` environment, never at repository level, so
 they are unreachable except from a job that environment gates.
-`scripts/check_release_workflow.py` enforces that.
+`scripts/release/check_release_workflow.py` enforces that.
 
 ### npm — `NPM_TOKEN`
 
@@ -359,7 +359,7 @@ rather than retyping it — `release_version.py current` is the same value the
 release preflight derives, and it fails if the six sources disagree:
 
 ```sh
-VERSION="$(python3 scripts/release_version.py current)"
+VERSION="$(python3 scripts/release/release_version.py current)"
 TAG="v$VERSION"
 ```
 
@@ -377,7 +377,7 @@ TAG="v$VERSION"
    ```sh
    NPM_PUBLISH_ENABLED=false \
    PYPI_PUBLISH_ENABLED=false \
-   python3 scripts/check_registry_availability.py "$VERSION" --check-pypi
+   python3 scripts/release/check_registry_availability.py "$VERSION" --check-pypi
    ```
 
 3. Confirm `trunk` branch protection, the active `Protect release tags`
@@ -412,7 +412,7 @@ TAG="v$VERSION"
    gh release download "$TAG" \
      --repo kaleidoswap/swap-sdk \
      --dir "release-$TAG"
-   python3 scripts/verify_release_bundle.py "release-$TAG" \
+   python3 scripts/release/verify_release_bundle.py "release-$TAG" \
      --version "$VERSION" \
      --tag "$TAG" \
      --commit "$(git rev-list -n 1 "$TAG")"
@@ -497,14 +497,14 @@ publisher succeeds and another fails:
      --repo kaleidoswap/swap-sdk \
      --name "release-bundle-$TAG" \
      --dir "release-$TAG"
-   python3 scripts/verify_release_bundle.py "release-$TAG" \
+   python3 scripts/release/verify_release_bundle.py "release-$TAG" \
      --version "$VERSION" --tag "$TAG" \
      --commit "$(git rev-list -n 1 "$TAG")"
    gh release create "$TAG" "release-$TAG"/* \
      --repo kaleidoswap/swap-sdk \
      --title "KaleidoSwap SDK $TAG" \
      --verify-tag --latest \
-     --notes-file <(python3 scripts/release_notes.py "$VERSION")
+     --notes-file <(python3 scripts/release/release_notes.py "$VERSION")
    ```
 
 ## Rust distribution

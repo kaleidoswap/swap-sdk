@@ -17,42 +17,44 @@ init:
 # --- Release versions --------------------------------------------------------
 # The Rust crate, Python distribution, and npm package share one public version.
 versions:
-	@python3 scripts/release_version.py show
+	@python3 scripts/release/release_version.py show
 
 validate-versions:
-	@python3 scripts/release_version.py validate
+	@python3 scripts/release/release_version.py validate
 
 validate-release-version:
 	@if [ -z "$(TAG)" ]; then \
 		echo "Usage: make validate-release-version TAG=vX.Y.Z" >&2; \
 		exit 1; \
 	fi
-	@bash scripts/validate_release_version.sh "$(TAG)"
+	@bash scripts/release/validate_release_version.sh "$(TAG)"
 
 validate-release-readiness: validate-release-version
-	@python3 scripts/release_notes.py "$(patsubst v%,%,$(TAG))" >/dev/null
+	@python3 scripts/release/release_notes.py "$(patsubst v%,%,$(TAG))" >/dev/null
 	@echo "Validated local release readiness for $(TAG)"
 
 # Fail when the wasm binding exposes a capability the UniFFI binding does not,
 # so the mobile/native surface cannot silently fall behind the browser one.
 check-binding-parity:
-	@python3 scripts/check_binding_parity.py
+	@python3 scripts/checks/check_binding_parity.py
+	@python3 scripts/checks/check_example_parity.py
 
 check-compatibility-boundary:
-	@python3 scripts/check_compatibility_boundary.py
+	@python3 scripts/checks/check_compatibility_boundary.py
 
 check-release-workflow:
-	@python3 scripts/check_release_workflow.py
+	@python3 scripts/release/check_release_workflow.py
 
 test-release-automation:
-	@python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+	@python3 -m unittest discover -s scripts/release/tests -p 'test_*.py'
+	@python3 -m unittest discover -s scripts/checks/tests -p 'test_*.py'
 
 sync-version:
 	@if [ -z "$(VERSION)" ]; then \
 		echo "Usage: make sync-version VERSION=X.Y.Z" >&2; \
 		exit 1; \
 	fi
-	@python3 scripts/release_version.py sync "$(VERSION)"
+	@python3 scripts/release/release_version.py sync "$(VERSION)"
 
 # Generate serde-derived public WASM/TypeScript swap DTO declarations.
 generate-swap-types:

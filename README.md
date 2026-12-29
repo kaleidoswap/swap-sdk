@@ -210,12 +210,11 @@ are a `Refusal` whose message names where they live.
 The same surface is `KaleidoSwap` in Python and React Native (the store and
 signer are classes you subclass) and `createKaleidoSwap` in TypeScript (plain
 objects). Every binding's examples come in two folders: `simple/` for this
-surface and `advanced/` for the engine underneath, each with a submarine and a
-reverse swap: [`examples/`](examples/README.md) (Rust),
-[`bindings/python/examples/`](bindings/python/README.md#examples) and
-[`typescript-sdk/examples/`](typescript-sdk/examples/README.md). React Native
-has the `simple/` ones in
-[`packages/react-native/examples/`](packages/react-native/examples/README.md).
+surface and `advanced/` for the engine underneath, with the same examples under
+the same names: [Rust](examples/README.md),
+[Python](bindings/python/examples/README.md),
+[TypeScript](typescript-sdk/examples/README.md) and
+[React Native](packages/react-native/examples/README.md).
 Each binding's README documents this surface in its own syntax:
 [Python](bindings/python/README.md#high-level-api-kaleidoswap),
 [TypeScript](typescript-sdk/README.md#high-level-api-createkaleidoswap) and
@@ -509,8 +508,8 @@ registry or deployment authority.
 
 ## L-USDT examples
 
-Executable Rust examples for the complete L-USDT/BTC pair workflow are in
-[`examples/`](examples/README.md):
+Every language has `lusdt_submarine` and `lusdt_reverse` examples for the complete
+L-USDT/BTC workflow. In [Rust](examples/README.md):
 
 ```bash
 cargo run --example lusdt_submarine
@@ -539,9 +538,8 @@ colors the PSBT and completes its wallet operation after broadcast.
 See [the RGB swap guide](docs/rgb-swaps.md),
 [Python bindings](bindings/python/README.md#usdt-rgb-swaps) and
 [TypeScript bindings](typescript-sdk/README.md#usdt-rgb-swaps). The
-[Python](bindings/python/examples/advanced/rgb_spend.py) and
-[TypeScript](typescript-sdk/examples/advanced/05-rgb-spend.ts) examples demonstrate the
-wallet adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](examples/rgb-regtest/README.md).
+`rgb_htlc` example of [each language](examples/README.md) demonstrates the wallet
+adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](regtest/rgb/README.md).
 
 ## On-chain BTC <-> USDT-RGB swaps
 
@@ -594,8 +592,8 @@ The same flow is `rgb_onchain_pairs` / `rgb_onchain_quote` /
 `BoltzApiClientV2` in Rust (types in `kaleidoswap::rgb::onchain`) and on
 `SwapClient` in Python and React Native, where the methods are camel case.
 Before 0.21.0 these were named `atomic`; the old names still work and are
-deprecated. The full walkthrough is
-[`typescript-sdk/examples/advanced/06-atomic.ts`](typescript-sdk/examples/advanced/06-atomic.ts).
+deprecated. The full walkthrough is the `rgb_onchain` example of
+[each language](examples/README.md).
 Wallets need an rgb-lib with kaleidoswap/rgb-lib#18. The live signet maker
 ships these pairs disabled; use a regtest maker.
 
