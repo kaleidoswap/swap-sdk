@@ -66,6 +66,12 @@ not necessarily part of this SDK.
 - The TypeScript package's source moved from `typescript-sdk` to
   `packages/typescript`, beside `packages/react-native`. The published npm
   package is unchanged.
+- Rust: the partner key and attribution types are in `kaleidoswap::partner`
+  instead of `kaleidoswap::kaleido`, which read like the high-level
+  `kaleidoswap::kaleidoswap`. The old path still works and is deprecated.
+- Rust internals: the high-level API is split into one file per concern under
+  `src/swaps/kaleidoswap/`, and what this SDK adds to upstream's `boltz.rs` is
+  in modules under `src/swaps/boltz/`. Every public path is unchanged.
 
 ### Deprecated
 

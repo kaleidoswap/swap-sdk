@@ -38,6 +38,13 @@ UPSTREAM_ROUTES = {
 }
 
 
+def load_core_source() -> str:
+    """The API client: `boltz.rs` and the modules under `boltz/`."""
+    swaps = ROOT / "src/swaps"
+    paths = [swaps / "boltz.rs", *sorted((swaps / "boltz").glob("*.rs"))]
+    return "\n".join(path.read_text() for path in paths)
+
+
 def function(text: str, name: str) -> str:
     match = re.search(rf"(?m)^\s*(?:pub )?(?:async )?fn {name}\(", text)
     if match is None:
@@ -292,7 +299,7 @@ def main() -> None:
     wasm, native = load_binding_sources()
     validate(
         maker,
-        (ROOT / "src/swaps/boltz.rs").read_text(),
+        load_core_source(),
         (ROOT / "src/swaps/wrappers.rs").read_text(),
         wasm,
         native,

@@ -1,9 +1,13 @@
 //! Where swap records are kept.
 
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use std::fmt;
 
-use super::errors::{SwapError, SwapErrorCode};
+use super::errors::SwapError;
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+use super::errors::SwapErrorCode;
 use super::record::SwapRecord;
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use super::swap::is_plain_id;
 
 /// Where the SDK keeps everything a swap needs to finish or unwind after a
