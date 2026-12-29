@@ -788,6 +788,11 @@ This repository is a fork of [boltz-rust](https://github.com/SatoshiPortal/boltz
 developed and maintained by Bull Bitcoin (www.bullbitcoin.com) — the swap engine
 at the core of this SDK is their work (MIT licensed).
 
+[`CHANGELOG.md`](CHANGELOG.md) covers KaleidoSwap SDK, including the upstream
+changes each release brings in. For upstream's own history, see
+[`CHANGELOG.upstream.md`](CHANGELOG.upstream.md) up to the fork and the
+[current `boltz-rust` changelog](https://github.com/SatoshiPortal/boltz-rust/blob/trunk/CHANGELOG.md).
+
 Upstream declares MIT in its `Cargo.toml` but ships no `LICENSE` file and no
 copyright notice, so there is no upstream notice to reproduce verbatim. Our
 [`LICENSE`](LICENSE) therefore records the attribution on their behalf, as a
