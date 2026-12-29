@@ -49,7 +49,7 @@
 //! [`BoltzApiClientV2::last_attribution`]: crate::boltz::BoltzApiClientV2::last_attribution
 //!
 //! ```no_run
-//! use kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
+//! use kaleidoswap::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 //!
 //! /// The partner's key, built into the app.
 //! const KALEIDOSWAP_PARTNER_KEY: &str = "kld_live_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t";
@@ -474,7 +474,7 @@ pub struct KaleidoMakerClientOptions {
 /// generic client:
 ///
 /// ```no_run
-/// # use kaleidoswap::kaleido::KaleidoMakerClient;
+/// # use kaleidoswap::partner::KaleidoMakerClient;
 /// # async fn run(client: KaleidoMakerClient) -> Result<(), kaleidoswap::error::Error> {
 /// let height = client.get_height().await?;
 /// # let _ = height;

@@ -1,7 +1,7 @@
 // Tests for the high-level surface on the TypeScript side. The phase machine
 // itself — pricing, validation, persistence order, claim and refund, resume —
 // is the Rust core's and is tested there against a fake maker
-// (`src/swaps/kaleidoswap.rs`). Here: the wasm binding end to end for the
+// (`src/swaps/kaleidoswap/`). Here: the wasm binding end to end for the
 // paths that need no valid swap tree (quote, and the checks `start` makes
 // before it contacts the maker), the adapters, and the Node stores.
 import assert from "node:assert/strict";

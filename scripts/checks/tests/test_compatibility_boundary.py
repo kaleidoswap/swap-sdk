@@ -17,7 +17,7 @@ import check_compatibility_boundary as boundary  # noqa: E402
 class CompatibilityBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.maker = json.loads(boundary.SNAPSHOT.read_text())
-        self.core = (ROOT / "src/swaps/boltz.rs").read_text()
+        self.core = boundary.load_core_source()
         self.wrappers = (ROOT / "src/swaps/wrappers.rs").read_text()
         self.wasm, self.native = boundary.load_binding_sources()
 

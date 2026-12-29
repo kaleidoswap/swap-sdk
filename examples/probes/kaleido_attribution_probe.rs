@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use kaleidoswap::error::Error;
 use kaleidoswap::swaps::boltz::{BoltzApiClientV2, CreateReverseRequest};
-use kaleidoswap::swaps::kaleido::{
+use kaleidoswap::swaps::partner::{
     ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions, MakerAttribution, API_KEY_PREFIX,
 };
 
