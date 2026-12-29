@@ -12,7 +12,7 @@ use crate::swap::TxParams;
 use ::kaleidoswap::boltz::{
     BoltzApiClientV2, BoltzWsApi as CoreBoltzWsApi, BoltzWsConfig, CreateChainRequest,
     CreateChainResponse, CreateReverseRequest, CreateReverseResponse, CreateSubmarineRequest,
-    SwapStatus,
+    CreateSubmarineResponse, SwapStatus,
 };
 use ::kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 use ::kaleidoswap::network::{Chain, Currency};
@@ -222,14 +222,16 @@ pub struct BoltzClient {
 
 #[wasm_bindgen]
 impl BoltzClient {
-    /// `new BoltzClient(baseUrl, timeoutSecs?)`
+    /// `new BoltzClient(baseUrl, timeoutSecs?)`. `baseUrl` must use HTTPS,
+    /// except for loopback HTTP development endpoints.
     #[wasm_bindgen(constructor)]
     pub fn new(base_url: StringArg, timeout_secs: Option<u64>) -> Result<BoltzClient, JsValue> {
         Ok(BoltzClient {
             inner: BoltzApiClientV2::new(
                 str_arg(base_url, "baseUrl")?,
                 timeout_secs.map(std::time::Duration::from_secs),
-            ),
+            )
+            .map_err(core_err)?,
         })
     }
 
@@ -622,6 +624,8 @@ impl BoltzClient {
     // ---- Recovery ----------------------------------------------------------
 
     /// Recover a credential by signing with the restored per-swap taker key.
+    /// Waits out the maker's rate limit for up to a minute, so several
+    /// recoveries in a row take a while.
     #[wasm_bindgen(js_name = recoverSwapAuth)]
     pub async fn recover_swap_auth(
         &self,
@@ -744,9 +748,8 @@ impl BoltzWsApi {
     }
 
     /// Stop `runWsLoop`: close the socket and stop reconnecting. Its promise
-    /// then resolves. `free()` cannot do this while the loop runs, because
-    /// the loop holds the stream too; without `close()` a Node process
-    /// watching a swap never exits. A closed stream stays closed.
+    /// then resolves. Freeing the final stream object also stops the loop. A
+    /// closed stream stays closed.
     #[wasm_bindgen(js_name = close)]
     pub async fn shutdown(&self) {
         self.inner.shutdown().await
@@ -792,10 +795,30 @@ pub fn validate_reverse_timeout_headroom(
         .map_err(core_err)
 }
 
+/// Refuse to fund a submarine swap whose refund timeout has passed at
+/// `currentHeight` or, on mainnet, lies more than fourteen days ahead: the
+/// lockup is ours again only at that timeout. `chain` is `"bitcoin"` or
+/// `"liquid"`; `currentHeight` is that chain's tip from a trusted source.
+#[wasm_bindgen(js_name = validateSubmarineRefundTimeout)]
+pub fn validate_submarine_refund_timeout(
+    response: CreateSubmarineResponseJs,
+    network: StringArg,
+    chain: StringArg,
+    current_height: u32,
+) -> Result<(), JsValue> {
+    let response: CreateSubmarineResponse = from_js(response.into())?;
+    let network = str_arg(network, "network")?;
+    let chain = build_chain(&str_arg(chain, "chain")?, &network)?;
+    response
+        .validate_refund_timeout(chain, current_height)
+        .map_err(core_err)
+}
+
 /// Refuse to fund a chain swap whose claim leg (`toChain`, the server's lock)
 /// is within `minClaimHeadroomBlocks` of its timeout at `toHeight`, or whose
-/// lockup leg on `fromChain` does not outlast it. `fromChain`/`toChain` are
-/// `"bitcoin"` or `"liquid"`; both heights come from trusted chain sources.
+/// lockup leg on `fromChain` does not outlast it or, on mainnet, times out
+/// more than fourteen days ahead. `fromChain`/`toChain` are `"bitcoin"` or
+/// `"liquid"`; both heights come from trusted chain sources.
 #[wasm_bindgen(js_name = validateChainTimeoutHeadroom)]
 pub fn validate_chain_timeout_headroom(
     response: CreateChainResponseJs,

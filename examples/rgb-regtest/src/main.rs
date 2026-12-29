@@ -201,7 +201,7 @@ async fn run() -> Result<()> {
     drop(maker);
     let maker = MakerProcess::start(&id).await?;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    let api = BoltzApiClientV2::new(MAKER.into(), Some(Duration::from_secs(30)));
+    let api = BoltzApiClientV2::new(MAKER.into(), Some(Duration::from_secs(30)))?;
     // Check discovery before either taker pays, including unrelated seeded routes.
     get("/swap/reverse").await?;
     let ln = node("taker").await?;

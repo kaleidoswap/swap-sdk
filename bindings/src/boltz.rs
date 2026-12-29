@@ -75,14 +75,16 @@ pub struct BoltzWsConfig {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl SwapClient {
+    /// Build a client for an HTTPS maker, or a loopback HTTP development
+    /// endpoint.
     #[uniffi::constructor]
-    pub fn new(base_url: &str, timeout: Option<u64>) -> Self {
-        Self {
+    pub fn new(base_url: &str, timeout: Option<u64>) -> Result<Self, Error> {
+        Ok(Self {
             inner: boltz::BoltzApiClientV2::new(
                 base_url.to_string(),
                 timeout.map(Duration::from_secs),
-            ),
-        }
+            )?,
+        })
     }
 
     /// Client pointed at the default **KaleidoSwap maker** for `network`.
@@ -452,6 +454,8 @@ impl SwapClient {
     }
 
     /// Recover a swap credential using the wallet's restored taker key.
+    /// Waits out the maker's rate limit for up to a minute, so several
+    /// recoveries in a row take a while.
     #[uniffi::method]
     pub async fn recover_swap_auth(
         &self,
@@ -1226,6 +1230,7 @@ pub enum SwapRestoreType {
     Reverse,
     Submarine,
     Chain,
+    Unknown,
 }
 
 #[uniffi::remote(Record)]
@@ -1294,10 +1299,26 @@ pub fn validate_reverse_timeout_headroom(
         .map_err(Error::from)
 }
 
+/// Refuse to fund a submarine swap whose refund timeout has passed at
+/// `current_height` or, on mainnet, lies more than fourteen days ahead: the
+/// lockup is ours again only at that timeout. `current_height` is the lockup
+/// chain's tip from a trusted chain client.
+#[uniffi::export]
+pub fn validate_submarine_refund_timeout(
+    response: CreateSubmarineResponse,
+    chain: Chain,
+    current_height: u32,
+) -> Result<(), Error> {
+    response
+        .validate_refund_timeout(chain, current_height)
+        .map_err(Error::from)
+}
+
 /// Refuse to fund a chain swap whose claim leg (`to_chain`, the server's
 /// lock) is within `min_claim_headroom_blocks` of its timeout at `to_height`,
-/// or whose lockup leg on `from_chain` does not outlast it. Both heights come
-/// from trusted chain clients.
+/// or whose lockup leg on `from_chain` does not outlast it or, on mainnet,
+/// times out more than fourteen days ahead. Both heights come from trusted
+/// chain clients.
 #[uniffi::export]
 pub fn validate_chain_timeout_headroom(
     response: CreateChainResponse,

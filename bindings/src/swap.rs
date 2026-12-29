@@ -326,8 +326,25 @@ impl PreparedLiquidSpend {
         keys: &KeyPair,
         preimage: &Preimage,
     ) -> Result<BtcLikeTransaction, Error> {
-        self.0
-            .finalize_claim(funded_pset.into(), &keys.inner, &preimage.0)
+        let prepared = self.0.clone();
+        let funded_pset = funded_pset.into();
+        let keys = keys.inner;
+        let preimage = preimage.0.clone();
+        // Keep the established synchronous UniFFI method while the core does
+        // the network-backed finalization check. A dedicated thread avoids
+        // nesting a runtime when an application calls from an async context.
+        std::thread::Builder::new()
+            .name("liquid-claim-finalization".to_string())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(kaleidoswap::error::Error::from)?;
+                runtime.block_on(prepared.finalize_claim(funded_pset, &keys, &preimage))
+            })
+            .map_err(|error| Error::Generic(format!("Cannot start Liquid finalization: {error}")))?
+            .join()
+            .map_err(|_| Error::Generic("Liquid finalization stopped unexpectedly".to_string()))?
             .map(swaps_bitcoin::BtcLikeTransaction::liquid)
             .map(BtcLikeTransaction)
             .map_err(Into::into)

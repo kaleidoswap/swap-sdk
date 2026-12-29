@@ -40,7 +40,7 @@ fn claim_address_for(chain: LiquidChain) -> Result<String> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let (network, liquid_chain) = network()?;
-    let api = api_client();
+    let api = api_client()?;
     let invoice_amount = optional_u64("INVOICE_AMOUNT_SATS", 100_000)?;
     // Pin the payout address to the selected chain up front. Waiting until the
     // claim is prepared would surface a typo or a wrong-network address only
@@ -191,7 +191,7 @@ async fn main() -> Result<()> {
     )
     .with_context(|| format!("decode {}", funded_path.display()))?;
     let claim = sdk(
-        prepared.finalize_claim(funded, &claim_key, &preimage),
+        prepared.finalize_claim(funded, &claim_key, &preimage).await,
         "validate and finalize L-USDT claim",
     )?;
     let txid = sdk(

@@ -140,7 +140,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 5. The same call through the generic Boltz client carries no key, so the
     //    maker must record it as anonymous.
-    let anonymous = BoltzApiClientV2::new(maker_url.clone(), None)
+    let anonymous = BoltzApiClientV2::new(maker_url.clone(), None)?
         .post_reverse_req(reverse_request("sdk-probe-anonymous", run, 100_000))
         .await?;
     println!("\n5. anonymous create via BoltzApiClientV2");
@@ -212,7 +212,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 8. A keyed create carrying the anonymous card's `pairHash` is refused:
     //    the keyed card, which includes the partner fee, has a hash of its own.
-    let anonymous_hash = BoltzApiClientV2::new(maker_url.clone(), None)
+    let anonymous_hash = BoltzApiClientV2::new(maker_url.clone(), None)?
         .get_reverse_pairs()
         .await?
         .get("BTC", "L-BTC")

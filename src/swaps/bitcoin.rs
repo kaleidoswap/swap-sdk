@@ -811,6 +811,32 @@ pub struct BtcSwapTx {
     pub utxos: Vec<(OutPoint, TxOut)>,
 }
 
+/// Leaves out the outputs another transaction already spends, in the mempool
+/// too: with one of them in it, a refund of the others would be refused.
+/// Unconfirmed ones wait while any is confirmed: a refund that spends one is
+/// dropped with it.
+async fn unspent_outputs<BC: BitcoinClient + ?Sized>(
+    bitcoin_client: &BC,
+    utxos: Vec<(OutPoint, TxOut)>,
+) -> Result<Vec<(OutPoint, TxOut)>, Error> {
+    let mut unspent = Vec::new();
+    for (outpoint, output) in utxos {
+        let status = bitcoin_client
+            .get_output_status(&outpoint, &output.script_pubkey)
+            .await?;
+        if status.is_none_or(|s| s.spend == crate::network::OutputSpend::Unspent) {
+            let confirmed = status.is_some_and(|s| s.block_height.is_some());
+            unspent.push((confirmed, (outpoint, output)));
+        }
+    }
+    let any_confirmed = unspent.iter().any(|(confirmed, _)| *confirmed);
+    Ok(unspent
+        .into_iter()
+        .filter(|(confirmed, _)| *confirmed || !any_confirmed)
+        .map(|(_, utxo)| utxo)
+        .collect())
+}
+
 impl BtcSwapTx {
     pub fn validate_lockup_amount(&self, expected_amount: u64) -> Result<(), Error> {
         let actual_amount = self
@@ -943,6 +969,7 @@ impl BtcSwapTx {
         let address = parse_output_address(refund_address, bitcoin_client.network())?;
 
         let utxos = match swap_script.fetch_utxos(bitcoin_client).await {
+            Ok(r) if r.len() > 1 => unspent_outputs(bitcoin_client, r).await?,
             Ok(r) => r,
             Err(_) => vec![
                 swap_script
@@ -1544,6 +1571,10 @@ impl SwapScriptCommon for BtcSwapScript {
 
     fn receiver_pubkey(&self) -> PublicKey {
         self.receiver_pubkey
+    }
+
+    fn hashlock(&self) -> hash160::Hash {
+        self.hashlock
     }
 
     /// Compute the Musig partial signature.
@@ -2443,6 +2474,7 @@ mod tests {
             "http://127.0.0.1:9".to_string(),
             Some(std::time::Duration::from_secs(1)),
         )
+        .unwrap()
     }
 
     #[macros::async_test_all]
@@ -2477,6 +2509,25 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(err.message(), "electrum unavailable");
+    }
+
+    #[macros::async_test_all]
+    async fn a_refund_of_several_deposits_leaves_out_the_ones_already_spent() {
+        let client = ConfirmingBitcoinClient {
+            confirmed: true,
+            other_output_first: false,
+        };
+        let deposits = (0..4)
+            .map(|vout| {
+                let output = TxOut {
+                    value: Amount::from_sat(1_000),
+                    script_pubkey: ScriptBuf::new(),
+                };
+                (OutPoint::new(Txid::all_zeros(), vout), output)
+            })
+            .collect();
+        let left = unspent_outputs(&client, deposits).await.unwrap();
+        assert_eq!(left.iter().map(|(o, _)| o.vout).collect::<Vec<_>>(), [0]);
     }
 
     struct ConfirmingBitcoinClient {
@@ -2531,10 +2582,18 @@ mod tests {
 
         async fn get_output_status(
             &self,
-            _outpoint: &OutPoint,
+            outpoint: &OutPoint,
             _script_pubkey: &bitcoin::Script,
         ) -> Result<Option<crate::network::OutputStatus>, Error> {
-            unreachable!()
+            use crate::network::OutputSpend;
+            Ok(Some(crate::network::OutputStatus {
+                block_height: (outpoint.vout != 3).then_some(1),
+                spend: match outpoint.vout {
+                    0 | 3 => OutputSpend::Unspent,
+                    1 => OutputSpend::SpentUnconfirmed,
+                    _ => OutputSpend::SpentConfirmed,
+                },
+            }))
         }
 
         fn network(&self) -> BitcoinChain {

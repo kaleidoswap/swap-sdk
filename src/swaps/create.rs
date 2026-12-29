@@ -118,8 +118,9 @@ impl BoltzApiClientV2 {
     /// answer before returning it. `from` and `to` are the chains of the
     /// request's two sides.
     ///
-    /// A `pair_hash` in the request binds the response to the card the caller
-    /// accepted; a card the maker has since replaced is refused.
+    /// A `pair_hash` in the request binds the response to that card, which this
+    /// client has to have fetched before; one it does not know is refused
+    /// before anything is sent. See [`Self::retained_submarine_pair`].
     pub async fn create_submarine_swap(
         &self,
         request: &CreateSubmarineRequest,
@@ -129,21 +130,15 @@ impl BoltzApiClientV2 {
     ) -> Result<CreateSubmarineResponse, Error> {
         let route = Route::new(from, to, &request.from, &request.to)?;
         let rgb_pin = route.rgb_pin(from, (Currency::UsdtRgb, Currency::Btc), pins)?;
+        // Before any I/O: the hash alone cannot recreate the card's terms.
+        let accepted_pair =
+            self.retained_submarine_pair(&request.from, &request.to, request.pair_hash.as_deref())?;
         let asset_context = route
-            .lusdt_context(pins, async {
-                self.get_submarine_pairs()
-                    .await?
-                    .expected_liquid_asset_context(route.from_currency, route.to_currency)
-            })
+            .lusdt_context(
+                pins,
+                self.get_submarine_pair_asset_context(route.from_currency, route.to_currency),
+            )
             .await?;
-        let accepted_pair = match request.pair_hash.as_deref() {
-            Some(hash) => self
-                .get_submarine_pairs()
-                .await?
-                .accepted(&request.from, &request.to, Some(hash))?
-                .cloned(),
-            None => None,
-        };
         let response = self.post_swap_req(request).await?;
         match rgb_pin {
             Some((chain, contract_id)) => response.validate_rgb_with_max_htlc_sat(
@@ -204,21 +199,15 @@ impl BoltzApiClientV2 {
                 ))
             }
         };
+        // Before any I/O: the hash alone cannot recreate the card's terms.
+        let accepted_pair =
+            self.retained_reverse_pair(&request.from, &request.to, request.pair_hash.as_deref())?;
         let asset_context = route
-            .lusdt_context(pins, async {
-                self.get_reverse_pairs()
-                    .await?
-                    .expected_liquid_asset_context(route.from_currency, route.to_currency)
-            })
+            .lusdt_context(
+                pins,
+                self.get_reverse_pair_asset_context(route.from_currency, route.to_currency),
+            )
             .await?;
-        let accepted_pair = match request.pair_hash.as_deref() {
-            Some(hash) => self
-                .get_reverse_pairs()
-                .await?
-                .accepted(&request.from, &request.to, Some(hash))?
-                .cloned(),
-            None => None,
-        };
         let response = self.post_reverse_req(request.clone()).await?;
         match rgb_pin {
             Some((chain, contract_id)) => {
@@ -262,25 +251,19 @@ impl BoltzApiClientV2 {
                 "USDT-RGB chain swaps are unsupported".into(),
             ));
         }
+        // Before any I/O: the hash alone cannot recreate the card's terms.
+        let accepted_pair =
+            self.retained_chain_pair(&request.from, &request.to, request.pair_hash.as_deref())?;
         let asset_context = route
-            .lusdt_context(pins, async {
-                self.get_chain_pairs()
-                    .await?
-                    .expected_liquid_asset_context(route.from_currency, route.to_currency)
-            })
+            .lusdt_context(
+                pins,
+                self.get_chain_pair_asset_context(route.from_currency, route.to_currency),
+            )
             .await?;
         let (from_asset_context, to_asset_context) = if route.from_currency == Currency::LUsdt {
             (asset_context, None)
         } else {
             (None, asset_context)
-        };
-        let accepted_pair = match request.pair_hash.as_deref() {
-            Some(hash) => self
-                .get_chain_pairs()
-                .await?
-                .accepted(&request.from, &request.to, Some(hash))?
-                .cloned(),
-            None => None,
         };
         let response = self.post_chain_req(request.clone()).await?;
         response.validate_with_currency_and_asset_context(
@@ -360,7 +343,7 @@ mod tests {
                 .unwrap();
             }
         });
-        (BoltzApiClientV2::new(url, None), seen)
+        (BoltzApiClientV2::new(url, None).unwrap(), seen)
     }
 
     fn methods(seen: &Seen) -> Vec<String> {
@@ -420,19 +403,36 @@ mod tests {
     }
 
     #[macros::async_test]
-    async fn a_replaced_pair_card_is_refused_before_the_swap_exists() {
+    async fn a_pinned_card_is_the_one_this_client_fetched() {
         let wire = wire();
         let (client, seen) = maker(
             wire["pairResponses"]["reverse"].clone(),
             wire["create"]["reverse"]["response"].clone(),
         );
-        let request = reverse_request(|r| r["pairHash"] = json!("00".repeat(32)));
-        let error = client
+        let pairs = client.get_reverse_pairs().await.unwrap();
+        let hash = pairs.get("BTC", "L-USDT").unwrap().hash.clone();
+        let request = reverse_request(|r| r["pairHash"] = json!(hash));
+        client
             .create_reverse_swap(&request, BTC, LIQUID, &lusdt_pin())
+            .await
+            .unwrap();
+        // The caller's fetch, the asset cross-check and the create.
+        assert_eq!(methods(&seen), ["GET", "GET", "POST"]);
+    }
+
+    #[macros::async_test]
+    async fn a_card_this_client_never_fetched_is_refused_before_any_request() {
+        let wire = wire();
+        let (client, seen) = maker(
+            wire["pairResponses"]["reverse"].clone(),
+            wire["create"]["reverse"]["response"].clone(),
+        );
+        let error = client
+            .create_reverse_swap(&reverse_request(|_| ()), BTC, LIQUID, &lusdt_pin())
             .await
             .unwrap_err();
         assert!(error.message().contains("pairHash"), "{error:?}");
-        assert_eq!(methods(&seen), ["GET", "GET"]);
+        assert!(methods(&seen).is_empty(), "{:?}", methods(&seen));
     }
 
     /// Every one of these is the caller's mistake, so nothing may be sent.
@@ -479,7 +479,12 @@ mod tests {
             .unwrap_err();
         assert!(error.message().contains("rgb_contract_id"), "{error:?}");
         let error = client
-            .create_reverse_swap(&reverse_request(|_| ()), BTC, LIQUID, &no_pins)
+            .create_reverse_swap(
+                &reverse_request(drop_field("pairHash")),
+                BTC,
+                LIQUID,
+                &no_pins,
+            )
             .await
             .unwrap_err();
         assert!(error.message().contains("lusdt_asset_id"), "{error:?}");
