@@ -12,7 +12,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LANGUAGES = {
     "Rust": ("examples", ".rs"),
-    "Python": ("bindings/python/examples", ".py"),
+    "Python": ("packages/python/examples", ".py"),
     "TypeScript": ("packages/typescript/examples", ".ts"),
     "React Native": ("packages/react-native/examples", ".ts"),
 }

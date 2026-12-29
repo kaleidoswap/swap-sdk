@@ -192,7 +192,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Build manylinux wheel
@@ -207,22 +207,22 @@ jobs:
           maturin-version: v${{ env.MATURIN_VERSION }}
           rust-toolchain: ${{ env.RUST_VERSION }}
           target: ${{ matrix.target }}
-          working-directory: bindings/python
+          working-directory: packages/python
       - name: Inspect wheel contents and platform tag
         run: >-
-          python bindings/python/scripts/inspect_artifacts.py
-          --wheel-only bindings/python/dist
+          python packages/python/scripts/inspect_artifacts.py
+          --wheel-only packages/python/dist
       - name: Install exact wheel in a clean environment
         if: ${{ !matrix.cross }}
         run: >-
-          python bindings/python/scripts/smoke_artifact.py
-          wheel --dist bindings/python/dist
+          python packages/python/scripts/smoke_artifact.py
+          wheel --dist packages/python/dist
       - name: Upload exact wheel
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: error
           name: release-build-python-wheel-${{ matrix.name }}
-          path: bindings/python/dist/*.whl
+          path: packages/python/dist/*.whl
           retention-days: 7
 
   # The cross-compiled arm64 wheel cannot be imported where it is built, so
@@ -249,11 +249,11 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: release-build-python-wheel-macos-aarch64
-          path: bindings/python/dist
+          path: packages/python/dist
       - name: Install exact wheel in a clean environment
         run: >-
-          python bindings/python/scripts/smoke_artifact.py
-          wheel --dist bindings/python/dist
+          python packages/python/scripts/smoke_artifact.py
+          wheel --dist packages/python/dist
 
   python-sdist:
     name: Release Python sdist
@@ -270,7 +270,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Build source distribution
@@ -287,7 +287,7 @@ jobs:
         with:
           if-no-files-found: error
           name: release-build-python-sdist
-          path: bindings/python/dist/*.tar.gz
+          path: packages/python/dist/*.tar.gz
           retention-days: 7
 
   # The Android half of the React Native package. It needs no Apple
@@ -441,7 +441,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Set up Node
@@ -458,7 +458,7 @@ jobs:
         if: ${{ inputs.rehearsal && inputs.failure_case == 'missing-wheel' }}
         run: rm release-artifacts/*win_amd64.whl
       - name: Inspect Python archives
-        run: python3 bindings/python/scripts/inspect_artifacts.py release-artifacts
+        run: python3 packages/python/scripts/inspect_artifacts.py release-artifacts
       - name: Validate inventory and create SHA256SUMS and release.spdx.json
         run: >-
           python3 scripts/release/assemble_release.py release-artifacts
@@ -469,12 +469,12 @@ jobs:
         run: |
           mkdir wheel-smoke
           cp release-artifacts/*manylinux*_x86_64.whl wheel-smoke/
-          python3 bindings/python/scripts/smoke_artifact.py wheel --dist wheel-smoke
+          python3 packages/python/scripts/smoke_artifact.py wheel --dist wheel-smoke
       - name: Rebuild and clean-install exact source distribution
         run: |
           mkdir sdist-smoke
           cp release-artifacts/*.tar.gz sdist-smoke/
-          python3 bindings/python/scripts/smoke_artifact.py sdist --dist sdist-smoke
+          python3 packages/python/scripts/smoke_artifact.py sdist --dist sdist-smoke
       - name: Install locked tooling for npm consumer type checks
         working-directory: packages/typescript
         run: npm ci --ignore-scripts --no-audit --no-fund

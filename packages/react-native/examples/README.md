@@ -1,7 +1,7 @@
 # `kaleidoswap-react-native` examples
 
 Two folders, the same examples in every language
-([Rust](../../../examples/README.md), [Python](../../../bindings/python/examples/README.md),
+([Rust](../../../examples/README.md), [Python](../../python/examples/README.md),
 [TypeScript](../../typescript/examples/README.md)). Here they are functions, not
 scripts: what the others read from the environment, these take as arguments.
 

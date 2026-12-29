@@ -342,12 +342,12 @@ jobs:
           mkdir registry-wheel
           cp registry-python/*manylinux*_x86_64.whl registry-wheel/
           test "$(ls registry-wheel | wc -l)" -eq 1
-          python3 bindings/python/scripts/smoke_artifact.py wheel --dist registry-wheel
+          python3 packages/python/scripts/smoke_artifact.py wheel --dist registry-wheel
       - name: Rebuild and clean-install the registry source distribution
         run: |
           mkdir registry-sdist
           cp registry-python/*.tar.gz registry-sdist/
-          python3 bindings/python/scripts/smoke_artifact.py sdist --dist registry-sdist
+          python3 packages/python/scripts/smoke_artifact.py sdist --dist registry-sdist
 
   registry-publish-complete:
     name: Registry publication and verification gate

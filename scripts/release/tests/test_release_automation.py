@@ -1702,7 +1702,7 @@ class WorkflowExpressionTests(unittest.TestCase):
 
 class RuntimeVersionTests(unittest.TestCase):
     def test_python_package_reports_a_version_without_a_second_source(self) -> None:
-        source = (ROOT / "bindings/python/kaleidoswap/__init__.py").read_text()
+        source = (ROOT / "packages/python/kaleidoswap/__init__.py").read_text()
         self.assertIn("__version__", source)
         # Derived from installed metadata, so it can never drift from pyproject.
         self.assertIn("_distribution_version", source)

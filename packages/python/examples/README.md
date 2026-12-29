@@ -1,8 +1,8 @@
 # Python examples
 
 Two folders, the same examples in every language
-([Rust](../../../examples/README.md), [Python](README.md), [TypeScript](../../../packages/typescript/examples/README.md),
-[React Native](../../../packages/react-native/examples/README.md)):
+([Rust](../../../examples/README.md), [Python](README.md), [TypeScript](../../typescript/examples/README.md),
+[React Native](../../react-native/examples/README.md)):
 
 - **`simple/`** uses the high-level `KaleidoSwap` surface: you name what you pay
   and what you receive, and the SDK prices the route, checks the maker's

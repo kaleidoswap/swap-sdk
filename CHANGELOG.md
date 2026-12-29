@@ -72,6 +72,8 @@ not necessarily part of this SDK.
 - Rust internals: the high-level API is split into one file per concern under
   `src/swaps/kaleidoswap/`, and what this SDK adds to upstream's `boltz.rs` is
   in modules under `src/swaps/boltz/`. Every public path is unchanged.
+- The Python package's source moved from `bindings/python` to `packages/python`.
+  The published wheel and import names are unchanged.
 
 ### Deprecated
 
