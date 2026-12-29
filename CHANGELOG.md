@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+It covers KaleidoSwap SDK, and the GitHub release notes are taken from it. The
+SDK is a fork of [`boltz-rust`](https://github.com/SatoshiPortal/boltz-rust).
+Upstream changes that a release brings in are listed here with that release.
+For upstream's own history, see
+[`CHANGELOG.upstream.md`](CHANGELOG.upstream.md), its release notes up to the
+fork, and the
+[current `boltz-rust` changelog](https://github.com/SatoshiPortal/boltz-rust/blob/trunk/CHANGELOG.md).
+The two projects number their versions separately, and an upstream release is
+not necessarily part of this SDK.
+
 ## [Unreleased]
 
 ### Added
@@ -51,6 +61,8 @@ All notable changes to this project will be documented in this file.
   the create calls and the `PreparedLiquidSpend::new` change as breaking, says
   how each binding finalizes a Liquid claim, and gains the status stream and
   CI workflow entries.
+- `CHANGELOG.md` and the README say which changelog covers KaleidoSwap SDK and
+  where to read the one of upstream `boltz-rust`.
 
 ## [0.20.0] - 2026-12-29
 
