@@ -8,7 +8,7 @@ use kaleidoswap::boltz::{
     ChannelInfo, FailureReasonIncorrectAmounts, SubSwapStates, SwapStatus, TransactionInfo,
 };
 use kaleidoswap::error::Error as CoreError;
-use kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
+use kaleidoswap::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 use kaleidoswap::network::{Chain, Currency, Network};
 use kaleidoswap::swaps::boltz::*;
 use kaleidoswap::swaps::magic_routing::{self, MrhDestination};

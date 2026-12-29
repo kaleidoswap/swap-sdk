@@ -718,7 +718,7 @@ impl KaleidoSwap {
             api_key: options
                 .api_key
                 .as_deref()
-                .map(kaleidoswap::kaleido::ApiKey::parse)
+                .map(kaleidoswap::partner::ApiKey::parse)
                 .transpose()?,
             bitcoin_esplora_url: options.bitcoin_esplora_url,
             liquid_esplora_url: options.liquid_esplora_url,

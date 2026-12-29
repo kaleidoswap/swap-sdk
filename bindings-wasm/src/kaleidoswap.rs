@@ -20,7 +20,7 @@ use crate::network::parse_network;
 use crate::util::DerivedPreimage;
 use ::kaleidoswap::bitcoin::hex::DisplayHex as _;
 use ::kaleidoswap::bitcoin::secp256k1::Keypair;
-use ::kaleidoswap::kaleido::ApiKey;
+use ::kaleidoswap::partner::ApiKey;
 use ::kaleidoswap::kaleidoswap as hl;
 use ::kaleidoswap::util::secrets::{Preimage, SwapMasterKey};
 use std::str::FromStr as _;

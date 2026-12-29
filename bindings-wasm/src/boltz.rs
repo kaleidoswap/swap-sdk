@@ -14,7 +14,7 @@ use ::kaleidoswap::boltz::{
     CreateChainResponse, CreateReverseRequest, CreateReverseResponse, CreateSubmarineRequest,
     CreateSubmarineResponse, SwapStatus,
 };
-use ::kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
+use ::kaleidoswap::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 use ::kaleidoswap::network::{Chain, Currency};
 use ::kaleidoswap::swaps::magic_routing;
 use ::kaleidoswap::swaps::rgb::{RgbCooperativeRefundRequest, RgbLockConsignment};

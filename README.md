@@ -253,7 +253,7 @@ The partner fee comes only from the key. There is no per-request fee field, and
 the SDK sends no Boltz `extraFees`.
 
 ```rust
-use kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
+use kaleidoswap::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 
 const KALEIDOSWAP_PARTNER_KEY: &str = "kld_live_…";
 

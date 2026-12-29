@@ -17,7 +17,7 @@
 //!     output_amount - base_fees - claim_fee
 //! );
 
-use crate::kaleido::{ApiKey, MakerAttribution, API_KEY_HEADER, ATTRIBUTION_HEADER};
+use crate::partner::{ApiKey, MakerAttribution, API_KEY_HEADER, ATTRIBUTION_HEADER};
 use crate::network::{BitcoinChain, Currency, LiquidChain, Network};
 use crate::swaps::corridor;
 use crate::swaps::magic_routing::validate_magic_routing_hint;
@@ -1138,7 +1138,7 @@ pub struct BoltzApiClientV2 {
     /// was configured through [`KaleidoMakerClient`]. `None` for every generic
     /// constructor here — the Boltz-compatible client attributes nothing.
     ///
-    /// [`KaleidoMakerClient`]: crate::kaleido::KaleidoMakerClient
+    /// [`KaleidoMakerClient`]: crate::partner::KaleidoMakerClient
     attribution: Option<Attribution>,
     /// The last [`ATTRIBUTION_HEADER`] value a successful maker response
     /// carried. Shared by clones of this client: they are one client.
@@ -1420,7 +1420,7 @@ impl BoltzApiClientV2 {
     /// has already vetted, which is what makes "this client sends the key" and
     /// "this client is allowed to" the same statement.
     ///
-    /// [`KaleidoMakerClient`]: crate::kaleido::KaleidoMakerClient
+    /// [`KaleidoMakerClient`]: crate::partner::KaleidoMakerClient
     pub(crate) fn with_api_key(mut self, api_key: ApiKey) -> Self {
         self.attribution = Some(Attribution::ApiKey(api_key));
         self
@@ -1636,7 +1636,7 @@ impl BoltzApiClientV2 {
     /// [`Self::default_http_client`], [`Self::send`] in the browser and both
     /// [`KaleidoMakerClient`] constructors do.
     ///
-    /// [`KaleidoMakerClient`]: crate::kaleido::KaleidoMakerClient
+    /// [`KaleidoMakerClient`]: crate::partner::KaleidoMakerClient
     ///
     /// The two credentials do not travel alike, and the message says which
     /// happened, because the reactions differ. [`SWAP_AUTH_HEADER`] is a custom
@@ -7716,7 +7716,7 @@ mod tests {
         let (base_url, maker) = capture_one_request_answering(answer);
         let key = "kld_test_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t";
         let client =
-            crate::kaleido::KaleidoMakerClient::new(crate::kaleido::KaleidoMakerClientOptions {
+            crate::partner::KaleidoMakerClient::new(crate::partner::KaleidoMakerClientOptions {
                 maker_url: base_url,
                 api_key: key.parse().unwrap(),
                 timeout: None,
@@ -7756,7 +7756,7 @@ mod tests {
         );
         let client = BoltzApiClientV2::new(base_url, None).unwrap().with_api_key(
             "kld_live_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t"
-                .parse::<crate::kaleido::ApiKey>()
+                .parse::<crate::partner::ApiKey>()
                 .unwrap(),
         );
         client
@@ -7802,7 +7802,7 @@ mod tests {
             );
             let client = BoltzApiClientV2::new(base_url, None).unwrap().with_api_key(
                 "kld_test_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t"
-                    .parse::<crate::kaleido::ApiKey>()
+                    .parse::<crate::partner::ApiKey>()
                     .unwrap(),
             );
             let error = client
@@ -7891,7 +7891,7 @@ mod tests {
 
         let authenticated = BoltzApiClientV2::new(base_url.to_string(), None)
             .unwrap()
-            .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap());
+            .with_api_key(key.parse::<crate::partner::ApiKey>().unwrap());
         let request = authenticated
             .maybe_add_api_key(authenticated.http_client.post(&url), &url)
             .unwrap()
@@ -7931,7 +7931,7 @@ mod tests {
             .unwrap()
             .with_api_key(
                 "kld_test_01KZZYB138E7C3HZX7Q1YBGAQG_s3cr3t"
-                    .parse::<crate::kaleido::ApiKey>()
+                    .parse::<crate::partner::ApiKey>()
                     .unwrap(),
             );
 
@@ -7978,7 +7978,7 @@ mod tests {
         let (base_url, maker) = capture_one_request();
         let client = BoltzApiClientV2::new(base_url, None)
             .unwrap()
-            .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap());
+            .with_api_key(key.parse::<crate::partner::ApiKey>().unwrap());
         let _ = client.get_height().await;
         let request = maker.join().unwrap().to_lowercase();
         assert!(
@@ -7995,7 +7995,7 @@ mod tests {
         let (base_url, maker) = capture_one_request();
         let client = BoltzApiClientV2::new(base_url, None)
             .unwrap()
-            .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap());
+            .with_api_key(key.parse::<crate::partner::ApiKey>().unwrap());
         let swap_auth = "c0ffee2ac2b0d2ff1a8f5b7e6d4c3b2a19081726354453627180a9b8c7d6e5f4";
         client
             .accept_quote("01KZZYB138E7C3HZX7Q1YBGAQG", 100_000, Some(swap_auth))
@@ -8055,7 +8055,7 @@ mod tests {
         let follows_redirects = reqwest::Client::builder().build().unwrap();
         let err = BoltzApiClientV2::with_client(base_url, follows_redirects, None)
             .unwrap()
-            .with_api_key(key.parse::<crate::kaleido::ApiKey>().unwrap())
+            .with_api_key(key.parse::<crate::partner::ApiKey>().unwrap())
             .get_height()
             .await
             .unwrap_err();
@@ -8103,7 +8103,7 @@ mod tests {
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     #[tokio::test]
     async fn a_client_from_a_caller_supplied_builder_declines_redirects() {
-        use crate::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
+        use crate::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 
         let dead_port = {
             let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -8153,7 +8153,7 @@ mod tests {
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     #[tokio::test]
     async fn the_default_maker_client_declines_redirects() {
-        use crate::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
+        use crate::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 
         let dead_port = {
             let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
