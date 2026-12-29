@@ -78,7 +78,7 @@ async fn run(mnemonic: &str, liquid_address: String) -> anyhow::Result<()> {
 ```
 
 Runnable versions: [`examples/simple/`](examples/README.md). The same flow in
-[Python](bindings/python/README.md), [TypeScript](packages/typescript/README.md) and
+[Python](packages/python/README.md), [TypeScript](packages/typescript/README.md) and
 [React Native](packages/react-native/README.md#quickstart-kaleidoswap).
 
 ### Routes
@@ -212,11 +212,11 @@ signer are classes you subclass) and `createKaleidoSwap` in TypeScript (plain
 objects). Every binding's examples come in two folders: `simple/` for this
 surface and `advanced/` for the engine underneath, with the same examples under
 the same names: [Rust](examples/README.md),
-[Python](bindings/python/examples/README.md),
+[Python](packages/python/examples/README.md),
 [TypeScript](packages/typescript/examples/README.md) and
 [React Native](packages/react-native/examples/README.md).
 Each binding's README documents this surface in its own syntax:
-[Python](bindings/python/README.md#high-level-api-kaleidoswap),
+[Python](packages/python/README.md#high-level-api-kaleidoswap),
 [TypeScript](packages/typescript/README.md#high-level-api-createkaleidoswap) and
 [React Native](packages/react-native/README.md#high-level-api-kaleidoswap). In Python:
 
@@ -338,8 +338,9 @@ rejected locally.
 | Path | What it is |
 |---|---|
 | `src/` | The swap engine (Boltz protocol): scripts, MuSig2, tx construction, key/preimage derivation, Esplora/Electrum chain access |
-| `bindings/` | [UniFFI](https://mozilla.github.io/uniffi-rs/) bindings — Python today, and the crate every native target is generated from |
+| `bindings/` | [UniFFI](https://mozilla.github.io/uniffi-rs/) crate that Python, React Native and any other native target are generated from |
 | `bindings-wasm/` | wasm-bindgen bindings for the browser — same swap surface, 64-bit integers cross as `BigInt` |
+| `packages/python/` | Python package (`kaleidoswap`): the generated UniFFI module plus its packaging |
 | `packages/typescript/` | TypeScript SDK (`kaleidoswap`) wrapping the wasm package with hand-written types |
 | `packages/react-native/` | React Native SDK (`kaleidoswap-react-native`) — a turbo module over the UniFFI crate, because Hermes has no `WebAssembly` |
 | `macros/` | Proc-macros (wasm-compatible `async_trait`, cross-target `test_all`) |
@@ -434,7 +435,7 @@ Native bindings expose the same core constructor as
 ## Bindings
 
 - **Python (UniFFI):** see [`bindings/`](bindings/README.md). Build with
-  `cd bindings && make build-debug`; examples in `bindings/python/examples/simple/` and `advanced/`.
+  `cd bindings && make build-debug`; examples in `packages/python/examples/simple/` and `advanced/`.
 - **Browser/TypeScript (wasm):** `make wasm-pack-build` builds the wasm package
   and vendors it into `packages/typescript/`. See `packages/typescript/src/index.ts` for
   the typed surface (`SwapClient`, `SwapScript`, `SwapMasterKey`,
@@ -539,7 +540,7 @@ rgb-lib wallet transfers the asset, validates consignments, funds fees if needed
 colors the PSBT and completes its wallet operation after broadcast.
 
 See [the RGB swap guide](docs/rgb-swaps.md),
-[Python bindings](bindings/python/README.md#usdt-rgb-swaps) and
+[Python bindings](packages/python/README.md#usdt-rgb-swaps) and
 [TypeScript bindings](packages/typescript/README.md#usdt-rgb-swaps). The
 `rgb_htlc` example of [each language](examples/README.md) demonstrates the wallet
 adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](regtest/rgb/README.md).

@@ -44,7 +44,7 @@ advisory once it exists.
 ## Working here
 
 - Rust core in `src/`, UniFFI bindings (Python, React Native) in `bindings/`,
-  WASM in `bindings-wasm/`, the npm package in `packages/typescript/`. A safety
+  WASM in `bindings-wasm/`, the published packages in `packages/`. A safety
   check belongs in the Rust core so every binding inherits it.
 - Release process: `docs/releasing.md`. Versions are synchronized with
   `make sync-version VERSION=X.Y.Z` and checked with `make validate-versions`.

@@ -33,7 +33,7 @@ build-backend = "maturin"
 
 [tool.maturin]
 bindings = "uniffi"
-manifest-path = "../Cargo.toml"
+manifest-path = "../../bindings/Cargo.toml"
 strip = true
 # Wheel commands pass --locked. Do not set it globally: Maturin prunes the
 # unrelated WASM workspace member from an sdist, so Cargo must remove that

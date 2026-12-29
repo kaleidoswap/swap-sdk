@@ -74,7 +74,7 @@ generate-python-bindings:
 # Regenerate the committed generated sources from repository-pinned inputs,
 # then fail if the checked-in outputs drift.
 check-generated: generate-python-bindings
-	git diff --exit-code -- bindings/python/kaleidoswap/_generated_uniffi.py
+	git diff --exit-code -- packages/python/kaleidoswap/_generated_uniffi.py
 
 # --- React Native binding ----------------------------------------------------
 # Cross-compiles the `bindings` crate for iOS and Android and regenerates the

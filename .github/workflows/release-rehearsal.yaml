@@ -12,6 +12,7 @@ on:
       - "Cargo.lock"
       - "Cargo.toml"
       - "Makefile"
+      - "packages/python/**"
       - "packages/react-native/**"
       - "scripts/release/assemble_release.py"
       - "scripts/release/check_registry_availability.py"

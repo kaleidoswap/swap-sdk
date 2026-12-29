@@ -14,7 +14,7 @@ node_modules/
 packages/typescript/vendor/
 # Swap state the examples persist before funding — real refund material.
 packages/typescript/examples/swaps/
-bindings/python/examples/swaps/
+packages/python/examples/swaps/
 examples/swaps/
 .DS_Store
 # Native RGB regtest wallets, node keys and swap recovery state.

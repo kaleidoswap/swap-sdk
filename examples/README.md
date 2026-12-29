@@ -1,7 +1,7 @@
 # Rust examples
 
 Two folders, the same examples in every language
-([Rust](README.md), [Python](../bindings/python/examples/README.md), [TypeScript](../packages/typescript/examples/README.md),
+([Rust](README.md), [Python](../packages/python/examples/README.md), [TypeScript](../packages/typescript/examples/README.md),
 [React Native](../packages/react-native/examples/README.md)):
 
 - **`simple/`** uses the high-level `kaleidoswap::KaleidoSwap` surface: you name what you pay

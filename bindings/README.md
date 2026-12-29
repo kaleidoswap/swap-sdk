@@ -39,7 +39,7 @@ pip install kaleidoswap
 1. **Prerequisites**
 
    - Rust toolchain (1.70+)
-   - Python 3.10+ (matches `requires-python` in `python/pyproject.toml`)
+   - Python 3.10+ (matches `requires-python` in `../packages/python/pyproject.toml`)
    - `uv` package manager
 
 2. **Build the bindings**
@@ -51,7 +51,7 @@ pip install kaleidoswap
 
 3. **Install the wheel**
    ```bash
-   cd python/dist
+   cd ../packages/python/dist
    pip install kaleidoswap-*.whl
    ```
 
@@ -100,13 +100,13 @@ install the selected archive, and execute a native SDK operation.
 
 The build process generates:
 
-- `python/dist/kaleidoswap-*-<platform>.whl` - native wheel
-- `python/dist/kaleidoswap-*.tar.gz` - source distribution
+- `../packages/python/dist/kaleidoswap-*-<platform>.whl` - native wheel
+- `../packages/python/dist/kaleidoswap-*.tar.gz` - source distribution
 
 Maturin generates the UniFFI Python module and packages it with the native
 library under the `kaleidoswap` package. A platform-independent fallback of
 that generated Python glue is committed as
-`python/kaleidoswap/_generated_uniffi.py` and checked for drift. The package
+`../packages/python/kaleidoswap/_generated_uniffi.py` and checked for drift. The package
 imports it only when Maturin omits its own generated module, which it does for
 manylinux wheels; host and sdist builds ship Maturin's glue and never use the
 fallback. Native libraries remain uncommitted build artifacts.

@@ -33,7 +33,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Set up pinned Rust
@@ -52,7 +52,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: regenerated-python-glue
-          path: bindings/python/kaleidoswap/_generated_uniffi.py
+          path: packages/python/kaleidoswap/_generated_uniffi.py
           retention-days: 5
 
   python-wheel:
@@ -98,7 +98,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Build manylinux wheel
@@ -113,22 +113,22 @@ jobs:
           maturin-version: v${{ env.MATURIN_VERSION }}
           rust-toolchain: ${{ env.RUST_VERSION }}
           target: ${{ matrix.target }}
-          working-directory: bindings/python
+          working-directory: packages/python
       - name: Inspect wheel contents and platform tag
         run: >-
-          python bindings/python/scripts/inspect_artifacts.py
-          --wheel-only bindings/python/dist
+          python packages/python/scripts/inspect_artifacts.py
+          --wheel-only packages/python/dist
       - name: Install wheel in a clean environment
         if: ${{ !matrix.cross }}
         run: >-
-          python bindings/python/scripts/smoke_artifact.py
-          wheel --dist bindings/python/dist
+          python packages/python/scripts/smoke_artifact.py
+          wheel --dist packages/python/dist
       - name: Upload wheel
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: error
           name: python-wheel-${{ matrix.name }}
-          path: bindings/python/dist/*.whl
+          path: packages/python/dist/*.whl
 
   # The one job here that needs an arm64 macOS runner. It does not run on a
   # pull request, where a job that never gets a runner would hold up the
@@ -155,11 +155,11 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: python-wheel-macos-aarch64
-          path: bindings/python/dist
+          path: packages/python/dist
       - name: Install wheel in a clean environment
         run: >-
-          python bindings/python/scripts/smoke_artifact.py
-          wheel --dist bindings/python/dist
+          python packages/python/scripts/smoke_artifact.py
+          wheel --dist packages/python/dist
 
   python-sdist:
     name: Python sdist
@@ -175,7 +175,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Build source distribution
@@ -192,7 +192,7 @@ jobs:
         with:
           if-no-files-found: error
           name: python-sdist
-          path: bindings/python/dist/*.tar.gz
+          path: packages/python/dist/*.tar.gz
 
   typescript-package:
     name: TypeScript package

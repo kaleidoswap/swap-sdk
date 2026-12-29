@@ -9,7 +9,7 @@ DOCKER_PLATFORM_ARG := $(if $(MANYLINUX_PLATFORM),--platform $(MANYLINUX_PLATFOR
 UNAME := $(shell uname)
 DYLIB_EXT := $(if $(filter Darwin,$(UNAME)),dylib,so)
 DYLIB := libkaleidoswap.$(DYLIB_EXT)
-PYTHON_NATIVE_DIR := python/kaleidoswap/kaleidoswap
+PYTHON_NATIVE_DIR := ../packages/python/kaleidoswap/kaleidoswap
 
 build-debug:
 	cargo build
@@ -21,10 +21,10 @@ build-debug:
 	cp scripts/uniffi-package-init.py $(PYTHON_NATIVE_DIR)/__init__.py
 
 generate-python-glue: build-debug
-	cp $(PYTHON_NATIVE_DIR)/kaleidoswap.py python/kaleidoswap/_generated_uniffi.py
-	cd python && uv run ruff format kaleidoswap/_generated_uniffi.py
-	cd python && python3 scripts/prepare_uniffi_fallback.py
-	cd python && python3 scripts/redact_uniffi_secrets.py
+	cp $(PYTHON_NATIVE_DIR)/kaleidoswap.py ../packages/python/kaleidoswap/_generated_uniffi.py
+	cd ../packages/python && uv run ruff format kaleidoswap/_generated_uniffi.py
+	cd ../packages/python && python3 scripts/prepare_uniffi_fallback.py
+	cd ../packages/python && python3 scripts/redact_uniffi_secrets.py
 
 build-release:
 	cargo build --release
@@ -37,39 +37,39 @@ build-release:
 	cp scripts/uniffi-package-init.py $(PYTHON_NATIVE_DIR)/__init__.py
 
 build-python:
-	cd python && uv run maturin build --release --locked --out dist
+	cd ../packages/python && uv run maturin build --release --locked --out dist
 
 build-python-sdist:
-	cd python && uv run maturin sdist --out dist
+	cd ../packages/python && uv run maturin sdist --out dist
 
 inspect-python-artifacts:
-	cd python && python3 scripts/inspect_artifacts.py
+	cd ../packages/python && python3 scripts/inspect_artifacts.py
 
 inspect-python-wheels:
-	cd python && python3 scripts/inspect_artifacts.py --wheel-only
+	cd ../packages/python && python3 scripts/inspect_artifacts.py --wheel-only
 
 inspect-python-sdist:
-	cd python && python3 scripts/inspect_artifacts.py --sdist-only
+	cd ../packages/python && python3 scripts/inspect_artifacts.py --sdist-only
 
 smoke-python-wheel:
-	cd python && uv run python scripts/smoke_artifact.py wheel
+	cd ../packages/python && uv run python scripts/smoke_artifact.py wheel
 
 smoke-python-sdist:
-	cd python && uv run python scripts/smoke_artifact.py sdist
+	cd ../packages/python && uv run python scripts/smoke_artifact.py sdist
 
 build-python-manylinux:
 	docker run --rm $(DOCKER_PLATFORM_ARG) \
 		-v "$(REPO_ROOT):/io" \
-		-w /io/bindings/python \
+		-w /io/packages/python \
 		"$(MANYLINUX_IMAGE)" \
 		build --release --locked --compatibility manylinux_2_28 --out dist
 
 format-python:
 	# Also formats Python tests
-	cd python && uv run ruff format . ../tests/bindings
+	cd ../packages/python && uv run ruff format . ../../bindings/tests/bindings
 
 check-python:
-	cd python && uv run ruff format --check . ../tests/bindings
+	cd ../packages/python && uv run ruff format --check . ../../bindings/tests/bindings
 
 test:
 	cargo test --package bindings --test test_generated_bindings -- --nocapture

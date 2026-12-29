@@ -15,7 +15,9 @@ from pathlib import Path
 import kaleidoswap as sdk
 
 DEPRECATED = (
-    Path(__file__).resolve().parents[2] / "python" / "kaleidoswap" / "_deprecated.py"
+    Path(__file__).resolve().parents[3]
+    / "packages/python/kaleidoswap"
+    / "_deprecated.py"
 )
 spec = importlib.util.spec_from_file_location("_deprecated", DEPRECATED)
 deprecated = importlib.util.module_from_spec(spec)

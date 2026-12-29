@@ -42,8 +42,8 @@ def package_version(lock: dict, name: str, path: Path) -> str:
 def versions() -> dict[str, str]:
     cargo_toml = load_toml(ROOT / "Cargo.toml")
     cargo_lock = load_toml(ROOT / "Cargo.lock")
-    python_toml = load_toml(ROOT / "bindings/python/pyproject.toml")
-    python_lock = load_toml(ROOT / "bindings/python/uv.lock")
+    python_toml = load_toml(ROOT / "packages/python/pyproject.toml")
+    python_lock = load_toml(ROOT / "packages/python/uv.lock")
     with (ROOT / "packages/typescript/package.json").open(encoding="utf-8") as file:
         typescript_package = json.load(file)
     with (ROOT / "packages/typescript/package-lock.json").open(encoding="utf-8") as file:
@@ -62,7 +62,7 @@ def versions() -> dict[str, str]:
         ),
         "Python package": python_toml["project"]["version"],
         "Python lockfile": package_version(
-            python_lock, "kaleidoswap", ROOT / "bindings/python/uv.lock"
+            python_lock, "kaleidoswap", ROOT / "packages/python/uv.lock"
         ),
         "TypeScript package": typescript_package["version"],
         "TypeScript lockfile": typescript_lock["packages"][""]["version"],
@@ -149,7 +149,7 @@ def sync(version: str) -> None:
         )
 
     replace_section_version(ROOT / "Cargo.toml", "package", version)
-    replace_section_version(ROOT / "bindings/python/pyproject.toml", "project", version)
+    replace_section_version(ROOT / "packages/python/pyproject.toml", "project", version)
     replace_json_versions(ROOT / "packages/typescript/package.json", version, 1)
     replace_json_versions(ROOT / "packages/react-native/package.json", version, 1)
 
@@ -163,8 +163,8 @@ def sync(version: str) -> None:
     )
     relock(
         ["uv", "lock"],
-        ROOT / "bindings/python",
-        ROOT / "bindings/python/uv.lock",
+        ROOT / "packages/python",
+        ROOT / "packages/python/uv.lock",
     )
     relock(
         [
