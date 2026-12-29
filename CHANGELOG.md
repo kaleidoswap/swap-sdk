@@ -14,6 +14,13 @@ not necessarily part of this SDK.
 
 ## [Unreleased]
 
+### Changed
+
+- `bindings-wasm` is split into the modules the `bindings` crate uses
+  (`boltz`, `corridor`, `atomic`, `lnurl`, `network`, `swap`, `util`,
+  `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
+  generated JavaScript and TypeScript API is unchanged.
+
 ### Changed — documentation
 
 - `CHANGELOG.md`: the `[0.20.0]` section lists the `pairHash` requirement of
