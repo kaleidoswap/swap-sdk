@@ -4,21 +4,136 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `bindings-wasm` is split into the modules the `bindings` crate uses
+  (`boltz`, `corridor`, `atomic`, `lnurl`, `network`, `swap`, `util`,
+  `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
+  generated JavaScript and TypeScript API is unchanged.
+
+## [0.20.0] - 2026-12-29
+
+### BREAKING — swap clients, stores and recovery
+
+- Maker constructors now return errors for invalid endpoints. They require
+  HTTPS outside loopback and derive the WebSocket endpoint from the parsed URL.
+  Reconnects use capped, jittered backoff.
+- Custom swap stores must implement atomic create-if-absent. Restoration
+  checks the configured maker and network. Recovery proofs now use the v2
+  transcript with the canonical maker API base and require a compatible maker.
+- Finalizing a prepared Liquid claim is asynchronous and rechecks the chain
+  before consuming the prepared claim.
+- `SwapFlows::sign_claim` takes a `ClaimAttempt` instead of a fee rate.
+- `SwapFlows` requires `lockup_outputs`, and `AddressSpend` lists the outputs
+  a transaction spends.
+- `SwapRestoreType::Unknown` takes a swap type this version does not know, so
+  one such entry no longer fails the whole restore. A `match` on the enum needs
+  the new arm, and the TypeScript union gains `"unknown"`.
+- Esplora clients follow no redirect, read at most 32 MiB of a response, report
+  a failed read with its HTTP status, and check that a transaction is the one
+  they asked for. An Esplora URL that redirects must be replaced by its target.
+
 ### Added
 
+- `regtest/nodes.sh` starts a Bitcoin and a Liquid regtest node, each with
+  its Esplora, for the `regtest_nodes` tests: claim replacement and refunds
+  of the high-level layer, without a maker or a Lightning node. They are
+  ignored by default.
 - Submarine pair cards' fees carry `hop_partner_percentage` /
   `hopPartnerPercentage`: what the maker charges in place of
   `partner_percentage` when the swap pays the invoice of a reverse swap created
   on the same maker with the same key. `None` when the maker publishes no such
   rate. Rust code that builds `SubmarineFees` as a literal must set the field.
+- `validate_submarine_refund_timeout` / `validateSubmarineRefundTimeout`
+  (Rust `CreateSubmarineResponse::validate_refund_timeout`): the refund-timeout
+  check `KaleidoSwap::start` already runs, for callers of the low-level API.
+  Run it with a trusted tip before funding a submarine lockup.
 
 ### Changed
 
+- High level: an L-BTC to Lightning quote takes the service fee on the amount
+  deposited, as the maker does, instead of on the invoice. The quoted amount
+  is a few sats higher, and the swap no longer stops with `LOCKUP_MISMATCH`.
+- `recover_swap_auth` / `recoverSwapAuth` waits when the maker answers `429`
+  and sends the same request again, for up to a minute per call.
+- `validate_chain_timeout_headroom` / `validateChainTimeoutHeadroom` also
+  refuse, on mainnet, a lockup whose refund timeout lies more than fourteen
+  days ahead.
 - Dependencies: `serde_json` 1.0.157; `serde`, `serde_core` and
   `serde_derive` 1.0.230, `pin-project-lite` 0.2.19 and `chacha20` 0.10.2,
   replacing yanked releases in `Cargo.lock`.
 - `examples/rgb-regtest` builds again: its reverse create sets the
-  `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0.
+  `claim_fee_output` field `CreateReverseRequest` gained in 0.19.0. Its
+  `Cargo.lock` records the SDK at 0.20.0.
+- High level: a submarine swap the maker reports as paid or claimed is
+  `Settled` only once a transaction spends its lockup. While nothing does,
+  it stays `Claiming`, and is refunded once the refund timelock matures. A
+  refund already broadcast is followed on the chain whatever the maker
+  reports.
+- High level: once a submarine swap's refund timelock has matured, a lockup
+  nothing has spent is refunded on what the chain shows, whatever status the
+  maker reports and also when it does not answer. `refund` does the same in
+  any phase. While the maker does not answer, a confirmed spend of the lockup
+  ends the swap: `Refunded` when it is ours, `Settled` when it is the maker's.
+- High level: a submarine swap the maker reports as refunded is `Refunded`
+  only once a refund confirms or the lockup is spent; funds still there are
+  refunded.
+- High level: an unconfirmed Bitcoin claim is replaced by one at a higher
+  rate once the current estimate is over 10% above its own, within the fee
+  limit of a claim already under way. A claim the mempool dropped is signed
+  again.
+- High level: the default safety margin before the timeout applies until the
+  preimage first leaves the device, which the record now notes right before
+  it happens. From then on the claim is tried until something spends the
+  lockup. A saved claim that was never sent is not sent within the margin.
+- High level: every deposit at a submarine swap's lockup address can be
+  refunded (#206). A swap is `Refunded` only once nothing refundable is left
+  there. On a swap that already ended, `Settled` too, `refund` takes back
+  another deposit or one that arrived late; after the maker's claim, once the
+  timelock matures. A swap whose lockup the maker also claimed ends `Settled`.
+- Bitcoin: a refund of several deposits leaves out those another transaction
+  already spends, and those still unconfirmed while another is confirmed.
+- High level: a reverse swap reads the claim fee before it hands out the
+  invoice. `start` returns `FeeTooHigh` when the claim would be over the fee
+  limit, and `ChainUnreachable` when the estimate cannot be read.
+- High level: a reverse swap whose claim was never started is `Failed` once
+  its lockup times out, whatever the maker reports and also when it does not
+  answer. The timeout is read after the maker's status: before a
+  first claim, and when the status changed nothing.
+- High level: a claim already under way is broadcast even when the store
+  cannot save it first.
+- High level: a refund the mempool dropped is signed again.
+- High level: a spend of the lockup counts as this swap's own only when it
+  pays nobody else. A submarine swap whose lockup the maker took is `Settled`
+  also when the maker reports a refund.
+- High level: the higher fee limit of a claim under way applies once the
+  preimage may have left, not to a claim that was only saved.
+- Liquid: a refund of a non-policy asset such as L-USDT returns the amount
+  its lockup actually holds, as BTC and L-BTC refunds already do. Refund
+  selection, `PreparedLiquidSpend::new` and `prepare_liquid_refund` no
+  longer require the quoted amount; a lockup of zero is still refused, and
+  the funded PSET must pay exactly what the lockup holds. Claims still
+  require the exact amount (#205). Among several outputs at the lockup
+  address, a Liquid refund takes the one of the quoted amount, and without
+  one the largest, instead of the first.
+- Swap creation uses the pair terms retained by that client. A `pairHash`
+  fixes the rate, percentages and assets; limits and miner fees follow the
+  client's latest read of the pair. The client keeps the 256 most recently
+  served cards of each route. Lightning send quotes are checked against the
+  requested invoice and amount.
+- Maker requests have a deadline of 60 seconds when the caller sets none
+  (`boltz::DEFAULT_MAKER_TIMEOUT`).
+- `CreateChainResponse::validate_amounts` checks the lockup leg's `bip21`, as
+  `CreateSubmarineResponse::validate_amounts` does.
+- `submarine_cooperative_claim` checks the preimage against the swap script as
+  well as the invoice.
+- `check_direct_transaction` checks the payment before it broadcasts it, and
+  returns an error for a script that has no amount to check it against.
+- `SwapScript::reverse_from_swap_resp` returns an error, instead of panicking,
+  when the on-chain amount is below the claim fee.
+- LNURL-pay refuses an invoice that has expired.
+- LNURL and maker HTTP responses are read incrementally with protocol-specific
+  size limits on native and browser targets.
 - `kaleidoswap-react-native`: the postinstall script unpacks the native
   archives with `yauzl` 3.4.0 instead of `extract-zip` 2.0.1. It writes only
   regular files and directories, and fails the install on a symlink entry or
@@ -32,10 +147,6 @@ All notable changes to this project will be documented in this file.
   local machine, and no longer logs request headers or bodies. Its
   dependencies move to Flask 3.1.3, flask-cors 6.0.5, requests 2.34.2,
   gunicorn 27.0.1 and Werkzeug 3.1.9.
-- `bindings-wasm` is split into the modules the `bindings` crate uses
-  (`boltz`, `corridor`, `atomic`, `lnurl`, `network`, `swap`, `util`,
-  `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
-  generated JavaScript and TypeScript API is unchanged.
 
 ### Changed — documentation
 
@@ -61,6 +172,8 @@ All notable changes to this project will be documented in this file.
   React Native Android libraries are built on Linux; the iOS build refuses
   any generated source that differs from the Android build's copy. The
   published file names and platform tags are unchanged.
+- `nix build` works again, with updated flake inputs, which no longer cover
+  Intel Macs. The dev shell provides `wasm-pack` and a wasm-capable compiler.
 
 ### Changed — React Native
 

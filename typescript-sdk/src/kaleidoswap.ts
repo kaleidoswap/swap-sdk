@@ -47,6 +47,8 @@ export type Amount = bigint | number | string;
  */
 export interface SwapStore {
   get(id: string): SwapRecord | undefined | Promise<SwapRecord | undefined>;
+  /** Atomically stores `record` only when its id is absent. */
+  create(record: SwapRecord): boolean | Promise<boolean>;
   put(record: SwapRecord): void | Promise<void>;
   list(): SwapRecord[] | Promise<SwapRecord[]>;
   /**
@@ -561,6 +563,11 @@ export class MemoryStore implements SwapStore {
 
   get(id: string): SwapRecord | undefined {
     return this.records.get(id);
+  }
+  create(record: SwapRecord): boolean {
+    if (this.records.has(record.id)) return false;
+    this.records.set(record.id, record);
+    return true;
   }
   put(record: SwapRecord): void {
     this.records.set(record.id, record);

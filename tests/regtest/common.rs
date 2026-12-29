@@ -15,7 +15,7 @@ pub const LBTC_CHAIN: LiquidChain = LiquidChain::LiquidRegtest;
 
 // Create default Boltz API client
 pub fn create_boltz_api() -> BoltzApiClientV2 {
-    BoltzApiClientV2::new(BOLTZ_REGTEST.to_string(), Some(super::BOLTZ_TIMEOUT))
+    BoltzApiClientV2::new(BOLTZ_REGTEST.to_string(), Some(super::BOLTZ_TIMEOUT)).unwrap()
 }
 
 #[cfg(feature = "electrum")]

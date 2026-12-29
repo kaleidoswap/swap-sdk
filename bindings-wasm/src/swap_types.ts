@@ -256,7 +256,7 @@ export type RefundDetails = {
  */
 type?: string, tree: SwapTree, amount?: bigint, keyIndex: number, transaction?: TransactionOut, lockupAddress: string, serverPublicKey: string, timeoutBlockHeight: number, blindingKey?: string, };
 
-export type SwapRestoreType = "reverse" | "submarine" | "chain";
+export type SwapRestoreType = "reverse" | "submarine" | "chain" | "unknown";
 
 export type SwapRestoreResponse = { id: string, type: SwapRestoreType, status: string, createdAt: bigint, from: string, to: string,
 /**

@@ -178,11 +178,12 @@ impl TxParams {
             self.esplora_timeout_secs,
         )
     }
-    fn boltz(&self) -> ::kaleidoswap::boltz::BoltzApiClientV2 {
+    fn boltz(&self) -> Result<::kaleidoswap::boltz::BoltzApiClientV2, JsValue> {
         ::kaleidoswap::boltz::BoltzApiClientV2::new(
             self.boltz_base_url.clone(),
             self.boltz_timeout_secs.map(std::time::Duration::from_secs),
         )
+        .map_err(core_err)
     }
 }
 
@@ -227,11 +228,12 @@ impl LiquidPsetParams {
         )
     }
 
-    fn boltz(&self) -> ::kaleidoswap::boltz::BoltzApiClientV2 {
+    fn boltz(&self) -> Result<::kaleidoswap::boltz::BoltzApiClientV2, JsValue> {
         ::kaleidoswap::boltz::BoltzApiClientV2::new(
             self.boltz_base_url.clone(),
             self.boltz_timeout_secs.map(std::time::Duration::from_secs),
         )
+        .map_err(core_err)
     }
 }
 
@@ -386,7 +388,7 @@ impl SwapScript {
         let preimage_hex = str_arg(preimage_hex, "preimageHex")?;
         let p: TxParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
         let tx_params = SwapTransactionParams {
             keys: p.keypair()?,
@@ -431,7 +433,7 @@ impl SwapScript {
             .ok_or_else(|| arg_err("feeOutputSat must be a positive bigint"))?;
         let p: TxParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
         let tx_params = SwapTransactionParams {
             keys: p.keypair()?,
@@ -491,7 +493,7 @@ impl SwapScript {
             ));
         }
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let preimage = parse_preimage_arg(&preimage_hex, "preimageHex")?;
         let keys = p.keypair()?;
         let refund_keys = TxParams::keypair_from(&refund_keys_secret_hex, "refundKeysSecretHex")?;
@@ -522,7 +524,7 @@ impl SwapScript {
     pub async fn construct_refund(&self, params: JsValue) -> Result<BtcLikeTransaction, JsValue> {
         let p: TxParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let tx_params = SwapTransactionParams {
             keys: p.keypair()?,
             output_address: p.output_address.clone(),
@@ -575,7 +577,7 @@ impl SwapScript {
     ) -> Result<PreparedLiquidSpend, JsValue> {
         let p: LiquidPsetParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let options = p.options()?;
         let prepared = self
             .inner
@@ -601,7 +603,7 @@ impl SwapScript {
     ) -> Result<PreparedLiquidSpend, JsValue> {
         let p: LiquidPsetParams = from_js(params)?;
         let chain_client = p.chain_client()?;
-        let boltz = p.boltz();
+        let boltz = p.boltz()?;
         let options = p.options()?;
         let prepared = self
             .inner
@@ -637,7 +639,8 @@ impl SwapScript {
         let boltz = BoltzApiClientV2::new(
             p.boltz_base_url,
             p.boltz_timeout_secs.map(std::time::Duration::from_secs),
-        );
+        )
+        .map_err(core_err)?;
         let lockup_tx = CoreBtcLikeTransaction::from_hex_bitcoin(&p.lockup_tx_hex)
             .map_err(core_err)?
             .as_bitcoin()
@@ -811,7 +814,7 @@ impl PreparedLiquidSpend {
 
     /// Validate the funded PSET and add only the swap input's claim witness.
     #[wasm_bindgen(js_name = finalizeClaim)]
-    pub fn finalize_claim(
+    pub async fn finalize_claim(
         &self,
         funded_pset: JsValue,
         keys_secret_hex: StringArg,
@@ -826,6 +829,7 @@ impl PreparedLiquidSpend {
         let tx = self
             .inner
             .finalize_claim(funded, &keys, &preimage)
+            .await
             .map_err(core_err)?;
         Ok(BtcLikeTransaction {
             inner: CoreBtcLikeTransaction::liquid(tx),

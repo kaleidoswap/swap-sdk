@@ -29,9 +29,9 @@ use crate::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions, Make
 use crate::network::esplora::{EsploraBitcoinClient, EsploraLiquidClient, DEFAULT_SIGNET_NODE};
 use crate::network::{BitcoinChain, Chain as ChainKind, Currency, LiquidChain, Network};
 use crate::swaps::boltz::{
-    partner_fee_part, BoltzApiClientV2, CreateReverseRequest, CreateReverseResponse,
-    CreateSubmarineRequest, CreateSubmarineResponse, GetReversePairsResponse,
-    GetSubmarinePairsResponse, PairMinerFees, ReversePair, SubmarinePair,
+    partner_fee_part, recovery_identity, BoltzApiClientV2, CreateReverseRequest,
+    CreateReverseResponse, CreateSubmarineRequest, CreateSubmarineResponse,
+    GetReversePairsResponse, GetSubmarinePairsResponse, PairMinerFees, ReversePair, SubmarinePair,
 };
 use crate::swaps::fees::{BTC_TX_SIZES, LIQUID_TX_SIZES};
 pub use crate::swaps::signing::MusigSession;
@@ -513,8 +513,8 @@ pub struct SwapState {
     /// A refund signed and saved before its broadcast, as `pending_claim`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_refund: Option<SignedTx>,
-    /// Set, and saved, before a claim is first built: building it can hand
-    /// the preimage to the maker. From then on the claim is followed by what
+    /// Set, and saved, before the preimage can first leave: with a request
+    /// for the maker's signature or with a claim's broadcast. From then on the claim is followed by what
     /// the chain shows until it confirms, whatever the maker reports.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub claim_started: bool,
@@ -527,9 +527,9 @@ pub struct SwapState {
     /// written before the limit was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zero_conf_limit: Option<u64>,
-    /// The rate, in sat/vB, the first claim attempt was signed at after
-    /// passing the fee cap. A claim already under way is never signed below
-    /// it.
+    /// The rate, in sat/vB, the last claim was signed at, or, until one is
+    /// signed, the rate the first attempt passed the fee cap with. A claim
+    /// already under way is never signed below it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_fee_rate: Option<f64>,
     /// 32 random bytes, hex, drawn by `start` for a reverse swap and mixed
@@ -583,6 +583,16 @@ pub struct LockupSpender {
     /// Whether it pays the swap's destination (reverse) or refund address
     /// (submarine).
     pub pays_swap: bool,
+}
+
+/// What became of the outputs at a swap's lockup address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockupOutputs {
+    /// Some output is spent by nothing, in a block or in the mempool.
+    pub left: bool,
+    /// Some output is spent by a transaction that does not pay this swap: on
+    /// a submarine swap, the maker's claim.
+    pub taken: bool,
 }
 
 /// `Network` as the lowercase names every binding uses (`"signet"`), read
@@ -753,6 +763,10 @@ fn checked_bip21(from: &Asset, network: Network, r: &CreateSubmarineResponse) ->
 #[macros::async_trait]
 pub trait SwapStore: Send + Sync {
     async fn get(&self, id: &str) -> Result<Option<SwapRecord>, SwapError>;
+    /// Stores a new record exactly once. Returns `false` without changing the
+    /// existing record when its id is already present. The check and write
+    /// must be one atomic operation for every caller sharing the store.
+    async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError>;
     async fn put(&self, record: &SwapRecord) -> Result<(), SwapError>;
     async fn list(&self) -> Result<Vec<SwapRecord>, SwapError>;
     /// Hands out the next BIP85 child index, exactly once. An index reused is
@@ -913,6 +927,70 @@ impl MakerApi for BoltzApiClientV2 {
     }
 }
 
+/// One attempt to build a claim.
+pub struct ClaimAttempt<'a> {
+    pub fee_sat_per_vb: f64,
+    preimage_out: std::sync::atomic::AtomicBool,
+    /// The swap that records that its preimage is leaving.
+    swap: Option<&'a Swap>,
+}
+
+impl ClaimAttempt<'_> {
+    /// Whether the preimage may have left this device, now or on an earlier
+    /// attempt. Holding a claim back near the timeout then protects nothing.
+    pub fn preimage_out(&self) -> bool {
+        self.preimage_out.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// To be called right before the preimage is sent anywhere, and to stop
+    /// it when it fails: the record says so before it happens.
+    pub async fn before_reveal(&self) -> Result<(), Error> {
+        if let Some(swap) = self.swap {
+            swap.persist(|r| {
+                r.state.claim_started = true;
+                r.state.claim_fee_rate.get_or_insert(self.fee_sat_per_vb);
+            })
+            .await
+            .map_err(signer_error)?;
+        }
+        self.preimage_out
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+/// Tells the attempt that the preimage is about to leave: a claim asks for a
+/// nonce only to send it to the maker along with the preimage.
+struct ClaimSigner<'a> {
+    signer: &'a dyn SpendSigner,
+    attempt: &'a ClaimAttempt<'a>,
+}
+
+#[macros::async_trait]
+impl SpendSigner for ClaimSigner<'_> {
+    fn public_key(&self) -> PublicKey {
+        self.signer.public_key()
+    }
+    async fn sign_schnorr(&self, sighash: [u8; 32]) -> Result<schnorr::Signature, Error> {
+        self.signer.sign_schnorr(sighash).await
+    }
+    async fn musig_nonce(&self, session: &MusigSession) -> Result<musig::PublicNonce, Error> {
+        let nonce = self.signer.musig_nonce(session).await?;
+        self.attempt.before_reveal().await?;
+        Ok(nonce)
+    }
+    async fn musig_partial_sign(
+        &self,
+        session: &MusigSession,
+        our_nonce: &musig::PublicNonce,
+        their_nonce: &musig::PublicNonce,
+    ) -> Result<musig::PartialSignature, Error> {
+        self.signer
+            .musig_partial_sign(session, our_nonce, their_nonce)
+            .await
+    }
+}
+
 /// The on-chain steps, as a seam. [`DefaultFlows`] builds and broadcasts
 /// through [`SwapScript`]; tests replace it so nothing here needs a chain.
 #[macros::async_trait]
@@ -930,15 +1008,15 @@ pub trait SwapFlows: Send + Sync {
     /// Fee rates in sat/vB by confirmation target in blocks, from the
     /// trusted chain client of the chain the swap's lockup lives on.
     async fn fee_estimates(&self, record: &SwapRecord) -> Result<BTreeMap<u32, f64>, Error>;
-    /// Builds the claim of a reverse swap's lockup to its destination at
-    /// `fee_sat_per_vb` and has `signer` sign it. Broadcasts nothing: the
+    /// Builds the claim of a reverse swap's lockup to its destination as
+    /// `attempt` says and has `signer` sign it. Broadcasts nothing: the
     /// caller saves it first.
     async fn sign_claim(
         &self,
         record: &SwapRecord,
         signer: &dyn SpendSigner,
         preimage: &Preimage,
-        fee_sat_per_vb: f64,
+        attempt: &ClaimAttempt<'_>,
     ) -> Result<SignedTx, Error>;
     /// Builds the refund of a submarine swap's lockup to its refund address
     /// at `fee_sat_per_vb` and has `signer` sign it. Broadcasts nothing: the
@@ -957,6 +1035,9 @@ pub trait SwapFlows: Send + Sync {
     /// one, and whether it pays this swap's own output: the destination of a
     /// claim, the refund address of a refund.
     async fn lockup_spender(&self, record: &SwapRecord) -> Result<Option<LockupSpender>, Error>;
+    /// Whether anything is left at the swap's lockup address, which can hold
+    /// more than one deposit, and whether another party took any of it.
+    async fn lockup_outputs(&self, record: &SwapRecord) -> Result<LockupOutputs, Error>;
     /// The tip of the chain the swap's lockup lives on, from the trusted
     /// chain client, never the maker's `/chain/heights`.
     async fn lockup_tip_height(&self, record: &SwapRecord) -> Result<u32, Error>;
@@ -1053,6 +1134,17 @@ impl SwapStore for MemoryStore {
     async fn get(&self, id: &str) -> Result<Option<SwapRecord>, SwapError> {
         Ok(self.inner.lock().unwrap().0.get(id).cloned())
     }
+    async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError> {
+        use std::collections::btree_map::Entry;
+
+        match self.inner.lock().unwrap().0.entry(record.id.clone()) {
+            Entry::Vacant(entry) => {
+                entry.insert(record.clone());
+                Ok(true)
+            }
+            Entry::Occupied(_) => Ok(false),
+        }
+    }
     async fn put(&self, record: &SwapRecord) -> Result<(), SwapError> {
         self.inner
             .lock()
@@ -1074,15 +1166,19 @@ impl SwapStore for MemoryStore {
 
 /// A [`SwapStore`] over a directory: one JSON file per swap plus `index`
 /// for the BIP85 counter, and a `taken-<n>` marker per index handed out.
-/// Writes go through a rename so a crash mid-write leaves the previous file,
-/// never a torn one; files are owner-readable only because records carry
-/// `swap_auth`. An index is handed out by creating its marker exclusively,
-/// so instances and processes sharing the directory never get the same one.
+/// A new record links a complete staged file only if its name is absent;
+/// updates go through a rename so a crash mid-write leaves the previous file,
+/// never a torn one. Files are owner-readable only because records carry
+/// `swap_auth`. An index is handed out by creating its marker exclusively, so
+/// instances and processes sharing the directory never get the same one.
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub struct FileStore {
     dir: std::path::PathBuf,
     index_lock: std::sync::Mutex<()>,
 }
+
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+static STORE_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 impl FileStore {
@@ -1117,8 +1213,7 @@ impl FileStore {
         let target = self.file(name)?;
         // Unique per call and created exclusively, so two writes of one record
         // never share a temporary file.
-        static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let seq = STORE_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = self
             .dir
             .join(format!("{name}.{}.{seq}.tmp", std::process::id()));
@@ -1133,6 +1228,49 @@ impl FileStore {
         f.write_all(body.as_bytes()).map_err(Self::store_err)?;
         f.sync_all().map_err(Self::store_err)?;
         std::fs::rename(&tmp, &target).map_err(Self::store_err)
+    }
+
+    /// Links a complete staged file into place only when `name` is absent.
+    fn write_new(&self, name: &str, body: &str) -> Result<bool, SwapError> {
+        use std::io::Write;
+
+        std::fs::create_dir_all(&self.dir).map_err(Self::store_err)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let target = self.file(name)?;
+        let seq = STORE_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = self
+            .dir
+            .join(format!("{name}.{}.{seq}.tmp", std::process::id()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp).map_err(Self::store_err)?;
+        if let Err(error) = file
+            .write_all(body.as_bytes())
+            .and_then(|_| file.sync_all())
+        {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(Self::store_err(error));
+        }
+        drop(file);
+
+        let result = match std::fs::hard_link(&tmp, &target) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(Self::store_err(error)),
+        };
+        // The target, when created, is the same fully synced inode. Failure to
+        // remove its staging name does not change the create result.
+        let _ = std::fs::remove_file(&tmp);
+        result
     }
 
     fn read(&self, name: &str) -> Result<Option<String>, SwapError> {
@@ -1174,6 +1312,10 @@ impl SwapStore for FileStore {
                 .map_err(Self::store_err),
             None => Ok(None),
         }
+    }
+    async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError> {
+        let body = serde_json::to_string_pretty(record).map_err(Self::store_err)?;
+        self.write_new(&format!("{}.json", record.id), &body)
     }
     async fn put(&self, record: &SwapRecord) -> Result<(), SwapError> {
         let body = serde_json::to_string_pretty(record).map_err(Self::store_err)?;
@@ -1222,7 +1364,8 @@ pub struct KaleidoSwapOptions {
     pub network: Network,
     pub store: Arc<dyn SwapStore>,
     pub signer: Arc<dyn SwapSigner>,
-    /// The maker's `/v2` base URL. Defaults per network exactly as
+    /// The maker's `/v2` base URL. Must use HTTPS, except for a loopback HTTP
+    /// development endpoint. Defaults per network exactly as
     /// [`BoltzApiClientV2::default`] does.
     pub maker_url: Option<String>,
     /// The partner's `kld_` key, a public identifier to build into the app.
@@ -1286,10 +1429,12 @@ pub struct ReverseTimeoutHeadroom {
 /// takes the script path is covered.
 ///
 /// A claim already under way, which may have handed the preimage out, is
-/// always signed: at the higher of the rate its first attempt was signed at
-/// and the current estimate (the recorded rate if no estimate can be read,
+/// always signed: at the higher of the rate it was last signed at and the
+/// current estimate (the recorded rate if no estimate can be read,
 /// the ceiling if none was recorded), held under 50% of the lockup, or
-/// `max_fee_percent` if higher, and never below the floor.
+/// `max_fee_percent` if higher, and never below the floor. On Bitcoin, an
+/// unconfirmed claim is replaced under the same limit once the estimate
+/// rises over 10% above its rate.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FeePolicy {
@@ -1415,6 +1560,17 @@ impl FeeRules {
 /// lockup, unless [`FeePolicy::max_fee_percent`] is higher.
 const UNDER_WAY_CLAIM_MAX_FEE_PERCENT: f64 = 50.0;
 
+/// How far the current rate must be above the one an unconfirmed claim was
+/// signed at before it is replaced.
+const CLAIM_BUMP_TRIGGER: f64 = 1.1;
+
+/// The lowest rate a claim signed at `rate` is replaced at. A replacement
+/// must pay more in all, plus 1 sat/vB for its own size, and a cooperative
+/// one is up to a quarter smaller than the script-path claim it replaces.
+fn replacement_rate(rate: f64) -> f64 {
+    rate * 1.3 + 1.0
+}
+
 /// The virtual size a claim or refund is priced at for the fee cap, checked
 /// before it is built: the larger of the sizes a spend of the lockup can
 /// have, so a spend that takes the script path is covered.
@@ -1464,6 +1620,39 @@ impl Env {
         let lock = Arc::new(AsyncMutex::new(()));
         locks.insert(id.to_string(), Arc::downgrade(&lock));
         lock
+    }
+
+    /// Confines stored records to the maker origin and network this instance
+    /// can safely query and settle on.
+    fn validate_record(
+        &self,
+        record: &SwapRecord,
+        expected_id: Option<&str>,
+    ) -> Result<(), SwapError> {
+        if let Some(expected_id) = expected_id {
+            if expected_id != record.id {
+                return Err(SwapError::for_swap(
+                    SwapErrorCode::StoreFailed,
+                    "the store returned a record under a different id",
+                    expected_id,
+                ));
+            }
+        }
+        let same_maker = match (
+            recovery_identity(&record.maker_url),
+            recovery_identity(&self.maker_url),
+        ) {
+            (Some(stored), Some(configured)) => stored == configured,
+            _ => false,
+        };
+        if record.network != self.network || !same_maker {
+            return Err(SwapError::for_swap(
+                SwapErrorCode::StoreFailed,
+                "the stored swap belongs to a different maker origin or network",
+                &record.id,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -1591,6 +1780,105 @@ impl DefaultFlows {
             options: Some(options),
         }
     }
+
+    /// The transactions that spend the lockup, each with whether it pays this
+    /// swap's own output.
+    async fn lockup_spends(
+        &self,
+        record: &SwapRecord,
+    ) -> Result<Vec<(crate::network::esplora::AddressSpend, bool)>, Error> {
+        let lockup = match &record.state.response {
+            CreateResponse::BoltzReverse(r) => r.lockup_address.as_str(),
+            CreateResponse::BoltzSubmarine(r) => r.address.as_str(),
+        };
+        let payout = match record.protocol {
+            Protocol::BoltzReverse => Some(record.state.destination.as_str()),
+            _ => record.state.refund_address.as_deref(),
+        };
+        let bad = |what: &str, e: &dyn fmt::Display| Error::Generic(format!("{what}: {e}"));
+        let (spends, payout_script) = match Self::chain_kind(record) {
+            ChainKind::Bitcoin(_) => {
+                let parse = |a: &str| {
+                    a.parse::<bitcoin::Address<bitcoin::address::NetworkUnchecked>>()
+                        .map(|a| a.assume_checked())
+                        .map_err(|e| bad(a, &e))
+                };
+                let script = payout
+                    .map(|a| parse(a).map(|a| a.script_pubkey().to_hex_string()))
+                    .transpose()?;
+                (
+                    self.bitcoin.spends_of_address(&parse(lockup)?).await?,
+                    script,
+                )
+            }
+            ChainKind::Liquid(_) => {
+                use elements::hex::DisplayHex;
+                let parse = |a: &str| a.parse::<elements::Address>().map_err(|e| bad(a, &e));
+                let script = payout
+                    .map(|a| parse(a).map(|a| a.script_pubkey().as_bytes().to_lower_hex_string()))
+                    .transpose()?;
+                (
+                    self.liquid.spends_of_address(&parse(lockup)?).await?,
+                    script,
+                )
+            }
+        };
+        let pays = |spend: &crate::network::esplora::AddressSpend| {
+            payout_script
+                .as_ref()
+                .is_some_and(|script| pays_only(&spend.output_scripts, script))
+        };
+        Ok(spends
+            .into_iter()
+            .map(|spend| {
+                let pays = pays(&spend);
+                (spend, pays)
+            })
+            .collect())
+    }
+
+    /// The outputs at the lockup address no confirmed transaction spends, as
+    /// txid and index.
+    async fn lockup_utxos(&self, record: &SwapRecord) -> Result<Vec<(String, u32)>, Error> {
+        let missing = |chain: &str| Error::Generic(format!("no {chain} chain client configured"));
+        let address = match &record.state.response {
+            CreateResponse::BoltzReverse(r) => r.lockup_address.as_str(),
+            CreateResponse::BoltzSubmarine(r) => r.address.as_str(),
+        };
+        let bad_address =
+            |e: &dyn fmt::Display| Error::Generic(format!("lockup address {address}: {e}"));
+        match Self::chain_kind(record) {
+            ChainKind::Bitcoin(_) => {
+                // `verify_lockup` rebuilt this address from our own key
+                // before the record was persisted.
+                let address = address
+                    .parse::<bitcoin::Address<bitcoin::address::NetworkUnchecked>>()
+                    .map_err(|e| bad_address(&e))?
+                    .assume_checked();
+                let client = self
+                    .chain
+                    .bitcoin_client()
+                    .ok_or_else(|| missing("Bitcoin"))?;
+                let utxos = client.get_address_utxos(&address).await?;
+                Ok(utxos
+                    .into_iter()
+                    .map(|(o, _)| (o.txid.to_string(), o.vout))
+                    .collect())
+            }
+            ChainKind::Liquid(_) => {
+                let address: elements::Address = address.parse().map_err(|e| bad_address(&e))?;
+                let client = self
+                    .chain
+                    .liquid_client()
+                    .ok_or_else(|| missing("Liquid"))?;
+                let utxos = client.get_address_utxos(&address).await?;
+                Ok(utxos
+                    .into_iter()
+                    .map(|(o, _)| (o.txid.to_string(), o.vout))
+                    .collect())
+            }
+        }
+    }
 }
 
 #[macros::async_trait]
@@ -1643,29 +1931,33 @@ impl SwapFlows for DefaultFlows {
         record: &SwapRecord,
         signer: &dyn SpendSigner,
         preimage: &Preimage,
-        fee_sat_per_vb: f64,
+        attempt: &ClaimAttempt<'_>,
     ) -> Result<SignedTx, Error> {
         let script = Self::script(record, &signer.public_key())?;
-        let destination = record.state.destination.clone();
+        let signer = &ClaimSigner { signer, attempt };
+        let params = |cooperative| {
+            let mut params = self.params(
+                record,
+                record.state.destination.clone(),
+                attempt.fee_sat_per_vb,
+                cooperative,
+            );
+            if attempt.preimage_out() {
+                params.options = params.options.map(TransactionOptions::with_preimage_out);
+            }
+            params
+        };
         // Cooperative first. The script path needs nothing from the maker and
         // is always available, so any failure of the cooperative claim falls
         // back to it rather than leave a claimable lockup behind.
         let tx = match script
-            .construct_claim_with_signer(
-                preimage,
-                self.params(record, destination.clone(), fee_sat_per_vb, true),
-                signer,
-            )
+            .construct_claim_with_signer(preimage, params(true), signer)
             .await
         {
             Ok(tx) => tx,
             Err(_) => {
                 script
-                    .construct_claim_with_signer(
-                        preimage,
-                        self.params(record, destination, fee_sat_per_vb, false),
-                        signer,
-                    )
+                    .construct_claim_with_signer(preimage, params(false), signer)
                     .await?
             }
         };
@@ -1732,60 +2024,31 @@ impl SwapFlows for DefaultFlows {
     }
 
     async fn lockup_spender(&self, record: &SwapRecord) -> Result<Option<LockupSpender>, Error> {
-        let lockup = match &record.state.response {
-            CreateResponse::BoltzReverse(r) => r.lockup_address.as_str(),
-            CreateResponse::BoltzSubmarine(r) => r.address.as_str(),
-        };
-        let payout = match record.protocol {
-            Protocol::BoltzReverse => Some(record.state.destination.as_str()),
-            _ => record.state.refund_address.as_deref(),
-        };
-        let bad = |what: &str, e: &dyn fmt::Display| Error::Generic(format!("{what}: {e}"));
-        let (spends, payout_script) = match Self::chain_kind(record) {
-            ChainKind::Bitcoin(_) => {
-                let parse = |a: &str| {
-                    a.parse::<bitcoin::Address<bitcoin::address::NetworkUnchecked>>()
-                        .map(|a| a.assume_checked())
-                        .map_err(|e| bad(a, &e))
-                };
-                let script = payout
-                    .map(|a| parse(a).map(|a| a.script_pubkey().to_hex_string()))
-                    .transpose()?;
-                (
-                    self.bitcoin.spends_of_address(&parse(lockup)?).await?,
-                    script,
-                )
-            }
-            ChainKind::Liquid(_) => {
-                use elements::hex::DisplayHex;
-                let parse = |a: &str| a.parse::<elements::Address>().map_err(|e| bad(a, &e));
-                let script = payout
-                    .map(|a| parse(a).map(|a| a.script_pubkey().as_bytes().to_lower_hex_string()))
-                    .transpose()?;
-                (
-                    self.liquid.spends_of_address(&parse(lockup)?).await?,
-                    script,
-                )
-            }
-        };
-        let pays = |spend: &crate::network::esplora::AddressSpend| {
-            payout_script.as_ref().is_some_and(|script| {
-                spend
-                    .output_scripts
-                    .iter()
-                    .any(|out| out.eq_ignore_ascii_case(script))
-            })
-        };
         // Two spends can both be listed while one is still in the mempool;
         // one that pays this swap is the one to report.
+        let spends = self.lockup_spends(record).await?;
         let spender = spends
             .iter()
-            .find(|spend| pays(spend))
+            .find(|(_, pays)| *pays)
             .or_else(|| spends.first());
-        Ok(spender.map(|spend| LockupSpender {
+        Ok(spender.map(|(spend, pays_swap)| LockupSpender {
             txid: spend.txid.clone(),
-            pays_swap: pays(spend),
+            pays_swap: *pays_swap,
         }))
+    }
+
+    async fn lockup_outputs(&self, record: &SwapRecord) -> Result<LockupOutputs, Error> {
+        // Outputs first: one spent in between then counts as spent.
+        let outputs = self.lockup_utxos(record).await?;
+        let spends = self.lockup_spends(record).await?;
+        Ok(LockupOutputs {
+            left: outputs.iter().any(|output| {
+                !spends
+                    .iter()
+                    .any(|(spend, _)| spend.inputs.contains(output))
+            }),
+            taken: spends.iter().any(|(_, pays)| !pays),
+        })
     }
 
     async fn lockup_tip_height(&self, record: &SwapRecord) -> Result<u32, Error> {
@@ -1849,36 +2112,7 @@ impl SwapFlows for DefaultFlows {
     }
 
     async fn lockup_unspent(&self, record: &SwapRecord) -> Result<bool, Error> {
-        let missing = |chain: &str| Error::Generic(format!("no {chain} chain client configured"));
-        let address = match &record.state.response {
-            CreateResponse::BoltzReverse(r) => r.lockup_address.as_str(),
-            CreateResponse::BoltzSubmarine(r) => r.address.as_str(),
-        };
-        let bad_address =
-            |e: &dyn fmt::Display| Error::Generic(format!("lockup address {address}: {e}"));
-        match Self::chain_kind(record) {
-            ChainKind::Bitcoin(_) => {
-                // `verify_lockup` rebuilt this address from our own key
-                // before the record was persisted.
-                let address = address
-                    .parse::<bitcoin::Address<bitcoin::address::NetworkUnchecked>>()
-                    .map_err(|e| bad_address(&e))?
-                    .assume_checked();
-                let client = self
-                    .chain
-                    .bitcoin_client()
-                    .ok_or_else(|| missing("Bitcoin"))?;
-                Ok(!client.get_address_utxos(&address).await?.is_empty())
-            }
-            ChainKind::Liquid(_) => {
-                let address: elements::Address = address.parse().map_err(|e| bad_address(&e))?;
-                let client = self
-                    .chain
-                    .liquid_client()
-                    .ok_or_else(|| missing("Liquid"))?;
-                Ok(!client.get_address_utxos(&address).await?.is_empty())
-            }
-        }
+        Ok(!self.lockup_utxos(record).await?.is_empty())
     }
 }
 
@@ -1952,6 +2186,18 @@ fn split_service_fee(amount: u64, percent: f64, partner_percent: Option<f64>) ->
     let partner = partner_fee_part(amount, amount, partner_percent);
     let own = percent_fee(amount, percent - partner_percent.unwrap_or(0.0));
     (own, partner)
+}
+
+/// The smallest deposit that pays out `target` after `miner` and a service fee
+/// of `floor(percent × deposit)`. A maker that floors the partner fee apart
+/// from its own may ask for one unit less, never for more.
+fn deposit_covering(target: u64, miner: u64, percent: f64) -> u64 {
+    let needed = target as u128 + miner as u128;
+    let divisor = 1_000_000u128
+        .saturating_sub((percent * 10_000.0).round() as u128)
+        .max(1);
+    let deposit = needed.saturating_sub(1) * 1_000_000 / divisor + 1;
+    u64::try_from(deposit).unwrap_or(u64::MAX)
 }
 
 fn miner_fee_total(fees: &PairMinerFees) -> u64 {
@@ -2125,6 +2371,13 @@ fn map_status(protocol: Protocol, status: &str, state: &SwapState) -> Transition
             false,
         ),
     }
+}
+
+/// Whether every output but a Liquid fee, whose script is empty, pays
+/// `script`, as in the claims and refunds this layer builds.
+fn pays_only(output_scripts: &[String], script: &str) -> bool {
+    let mut paid = output_scripts.iter().filter(|out| !out.is_empty());
+    paid.clone().next().is_some() && paid.all(|out| out.eq_ignore_ascii_case(script))
 }
 
 /// Whether a reverse swap's claim has been started, saved or broadcast.
@@ -2301,6 +2554,7 @@ impl Swap {
         let Some(stored) = self.env.store.get(&id).await? else {
             return Ok(());
         };
+        self.env.validate_record(&stored, Some(&id))?;
         let mut current = self.current.lock().unwrap();
         if stored.phase != current.phase {
             self.transitions.lock().unwrap().push(stored.phase);
@@ -2329,7 +2583,24 @@ impl Swap {
     }
 
     async fn tick_locked(&self) -> Result<SwapRecord, SwapError> {
-        let before = self.record();
+        let before = self.record().phase;
+        let result = self.tick_on_status().await;
+        // Past its timeout a reverse swap whose preimage never left is over,
+        // whatever the maker says: the Lightning payment goes back. Asked
+        // last, and only when nothing moved, so that a slow chain server does
+        // not hold back what the maker reports.
+        let after = self.record();
+        if after.phase == before
+            && !before.is_terminal()
+            && self.unclaimed_past_timeout(&after).await.unwrap_or(false)
+        {
+            return self.persist(|r| r.phase = SwapPhase::Failed).await;
+        }
+        result
+    }
+
+    async fn tick_on_status(&self) -> Result<SwapRecord, SwapError> {
+        let mut before = self.record();
         if before.phase.is_terminal() {
             return Ok(before);
         }
@@ -2339,6 +2610,11 @@ impl Swap {
             // A claim under way does not wait on the maker.
             Err(_) if reverse && claim_under_way(&before.state) => {
                 return self.follow_claim(None).await
+            }
+            Err(e) if !reverse => {
+                return self
+                    .follow_without_maker(SwapError::from_core(e, Some(&before.id)))
+                    .await
             }
             Err(e) => return Err(SwapError::from_core(e, Some(&before.id))),
         };
@@ -2356,32 +2632,93 @@ impl Swap {
         {
             return self.follow_claim(Some(&status)).await;
         }
-        let chain_err = |e: Error| {
-            SwapError::for_swap(
-                SwapErrorCode::ChainUnreachable,
-                format!("could not read the chain: {e:?}"),
-                &before.id,
-            )
-        };
+        let chain_err = |e: Error| self.chain_error(e);
 
-        // A refund we broadcast ends the swap once it confirms. The maker's
-        // status never says so for a submarine swap: it stays at whatever
-        // made the swap refundable.
-        if let Some(txid) = &before.state.refund_txid {
-            if !matches!(phase, SwapPhase::Settled | SwapPhase::Refunded)
-                && self
+        // A refund we broadcast ends the swap once it confirms, whatever the
+        // maker reports: its status never says so for a submarine swap.
+        if let Some(txid) = before.state.refund_txid.clone() {
+            match self.recorded_refund_confirmed(&txid).await? {
+                Some(true) => return self.refund_confirmed(&txid, Some(&status)).await,
+                Some(false) => {}
+                None => {
+                    before = self.record();
+                    Transition { phase, funded_seen } =
+                        map_status(before.protocol, &status, &before.state);
+                }
+            }
+        }
+
+        // The maker's word does not end a submarine swap whose lockup nothing
+        // has spent: the funds are still ours to take back. It waits as
+        // `Claiming` for the maker's claim, and is refunded once the timelock
+        // matures without one.
+        if before.protocol == Protocol::BoltzSubmarine && phase == SwapPhase::Settled {
+            let spender = self
+                .env
+                .flows
+                .lockup_spender(&before)
+                .await
+                .map_err(chain_err)?;
+            match spender {
+                // The maker claimed.
+                Some(spender) if !spender.pays_swap => {}
+                // Our refund is out, though its broadcast was never recorded.
+                Some(spender) if before.state.refund_txid.is_none() => {
+                    return self.follow_own_refund(&spender.txid, Some(&status)).await;
+                }
+                _ if before.state.refund_txid.is_some() => phase = SwapPhase::Refundable,
+                _ => {
+                    if self
+                        .env
+                        .flows
+                        .lockup_unspent(&before)
+                        .await
+                        .map_err(chain_err)?
+                    {
+                        funded_seen = true;
+                        phase = if self
+                            .refund_timelock_open(&before)
+                            .await
+                            .map_err(chain_err)?
+                        {
+                            SwapPhase::Refundable
+                        } else {
+                            SwapPhase::Claiming
+                        };
+                    }
+                }
+            }
+        }
+
+        // Nor does a refund the maker reports: funds still at the lockup are
+        // refunded, and a refund of ours is followed until it confirms.
+        if before.protocol == Protocol::BoltzSubmarine && phase == SwapPhase::Refunded {
+            match self
+                .env
+                .flows
+                .lockup_spender(&before)
+                .await
+                .map_err(chain_err)?
+            {
+                Some(spender) if spender.pays_swap => {
+                    return self.follow_own_refund(&spender.txid, Some(&status)).await;
+                }
+                Some(_) => phase = SwapPhase::Settled,
+                None if before.state.refund_txid.is_some() => phase = SwapPhase::Refundable,
+                None if self
                     .env
                     .flows
-                    .tx_confirmed(&before, txid)
+                    .lockup_unspent(&before)
                     .await
-                    .map_err(chain_err)?
-            {
-                return self
-                    .persist(|r| {
-                        r.raw_status = status.clone();
-                        r.phase = SwapPhase::Refunded;
-                    })
-                    .await;
+                    .map_err(chain_err)? =>
+                {
+                    phase = SwapPhase::Refundable;
+                    funded_seen = true;
+                }
+                // Funded, by what an earlier poll saw: the chain client has
+                // not caught up.
+                None if before.state.funded_seen => phase = before.phase,
+                None => phase = SwapPhase::Failed,
             }
         }
 
@@ -2402,6 +2739,14 @@ impl Swap {
             funded_seen = true;
         }
 
+        // Past its timelock an untouched lockup is taken back whatever the
+        // maker still reports. A chain that cannot be read is asked again on
+        // the next tick.
+        if !phase.is_terminal() && self.refund_due(&before).await.unwrap_or(false) {
+            phase = SwapPhase::Refundable;
+            funded_seen = true;
+        }
+
         // A claim or refund saved before a broadcast whose outcome was never
         // recorded — the process stopped in between — is finished before
         // anything else is decided: the chain may already have it, and a
@@ -2411,13 +2756,13 @@ impl Swap {
                 return self.broadcast_saved(Spend::Refund, tx, Some(&status)).await;
             }
             if let Some(tx) = before.state.pending_claim.clone() {
-                return self.broadcast_saved(Spend::Claim, tx, Some(&status)).await;
+                return self.broadcast_saved_claim(tx, Some(&status)).await;
             }
         }
 
         // A refund we already broadcast is not undone by the maker still
         // reporting the phase that triggered it.
-        if before.state.refund_txid.is_some() && phase == SwapPhase::Refundable {
+        if before.state.refund_txid.is_some() && !phase.is_terminal() {
             return self
                 .persist(|r| {
                     r.raw_status = status.clone();
@@ -2442,36 +2787,302 @@ impl Swap {
         }
     }
 
+    /// Whether the lockup holds funds that no transaction spends, in a block
+    /// or in the mempool.
+    async fn lockup_left(&self, record: &SwapRecord) -> Result<bool, Error> {
+        Ok(self.env.flows.lockup_outputs(record).await?.left)
+    }
+
+    /// Takes a refund of ours that is on the chain, recorded or not, one step.
+    async fn follow_own_refund(
+        &self,
+        txid: &str,
+        status: Option<&str>,
+    ) -> Result<SwapRecord, SwapError> {
+        let record = self.record();
+        let confirmed = self.env.flows.tx_confirmed(&record, txid).await;
+        if confirmed.map_err(|e| self.chain_error(e))? {
+            return self.refund_confirmed(txid, status).await;
+        }
+        self.record_sent(Spend::Refund, txid, status).await
+    }
+
+    /// A refund confirmed. What it left at the lockup address, another
+    /// deposit, is refunded next; with nothing left the swap ends: `Settled`
+    /// if the maker took a deposit too, `Refunded` otherwise. A remainder
+    /// that cannot be refunded, as one below its own fee, does not keep the
+    /// swap open.
+    async fn refund_confirmed(
+        &self,
+        txid: &str,
+        status: Option<&str>,
+    ) -> Result<SwapRecord, SwapError> {
+        let record = self.record();
+        if let Some(tx) = record.state.pending_refund.clone() {
+            if tx.txid != txid {
+                return self.broadcast_saved(Spend::Refund, tx, status).await;
+            }
+        }
+        let outputs = self.env.flows.lockup_outputs(&record).await;
+        let outputs = outputs.map_err(|e| self.chain_error(e))?;
+        if outputs.left {
+            self.persist(|r| {
+                if let Some(status) = status {
+                    r.raw_status = status.to_string();
+                }
+            })
+            .await?;
+            match self.start_refund().await {
+                Err(e) if self.refund_impossible(&e) => {
+                    log::warn!("Swap {}: remainder not refunded: {}", record.id, e.message);
+                }
+                result => return result,
+            }
+        }
+        self.persist(|r| {
+            if let Some(status) = status {
+                r.raw_status = status.to_string();
+            }
+            r.state.refund_txid = Some(txid.to_string());
+            r.phase = if outputs.taken {
+                SwapPhase::Settled
+            } else {
+                SwapPhase::Refunded
+            };
+        })
+        .await
+    }
+
+    /// Whether a refund failed for good before anything was signed.
+    fn refund_impossible(&self, error: &SwapError) -> bool {
+        !self.keeps_watching(error) && self.record().state.pending_refund.is_none()
+    }
+
+    fn chain_error(&self, e: Error) -> SwapError {
+        SwapError::for_swap(
+            SwapErrorCode::ChainUnreachable,
+            format!("could not read the chain: {e:?}"),
+            &self.id(),
+        )
+    }
+
+    /// Whether a submarine swap's lockup holds something to be taken back
+    /// without the maker: its timelock has matured and nothing spends it.
+    async fn refund_due(&self, record: &SwapRecord) -> Result<bool, Error> {
+        Ok(record.protocol == Protocol::BoltzSubmarine
+            && record.state.refund_txid.is_none()
+            && self.refund_timelock_open(record).await?
+            && self.lockup_left(record).await?)
+    }
+
+    /// Takes a submarine swap one step on what the chain shows while the
+    /// maker does not answer: a confirmed spend of the lockup ends the swap,
+    /// a saved refund is broadcast, and a lockup past its timelock is
+    /// refunded. Anything else waits for the maker, whose `error` is
+    /// returned.
+    async fn follow_without_maker(&self, error: SwapError) -> Result<SwapRecord, SwapError> {
+        let mut record = self.record();
+        let chain_err = |e: Error| self.chain_error(e);
+        let flows = &self.env.flows;
+        if let Some(txid) = record.state.refund_txid.clone() {
+            if self.recorded_refund_confirmed(&txid).await?.is_none() {
+                record = self.record();
+            }
+        }
+        // A refund of ours comes first; the maker's claim ends the swap even
+        // with another deposit left, which `refund` takes back.
+        let spender = flows.lockup_spender(&record).await.map_err(chain_err)?;
+        if let Some(spender) = &spender {
+            let confirmed = flows
+                .tx_confirmed(&record, &spender.txid)
+                .await
+                .map_err(chain_err)?;
+            if confirmed && !spender.pays_swap {
+                return self.persist(|r| r.phase = SwapPhase::Settled).await;
+            }
+            if confirmed {
+                return self.refund_confirmed(&spender.txid, None).await;
+            }
+            if spender.pays_swap && record.state.refund_txid.is_none() {
+                return self.record_sent(Spend::Refund, &spender.txid, None).await;
+            }
+            return Err(error);
+        }
+        if let Some(tx) = record.state.pending_refund.clone() {
+            return self.broadcast_saved(Spend::Refund, tx, None).await;
+        }
+        if !self.refund_due(&record).await.map_err(chain_err)? {
+            return Err(error);
+        }
+        self.start_refund().await
+    }
+
+    async fn start_refund(&self) -> Result<SwapRecord, SwapError> {
+        self.persist(|r| {
+            r.phase = SwapPhase::Refundable;
+            r.state.funded_seen = true;
+        })
+        .await?;
+        self.refund_now().await
+    }
+
+    /// Whether a submarine swap's script-path refund can confirm.
+    async fn refund_timelock_open(&self, record: &SwapRecord) -> Result<bool, Error> {
+        let CreateResponse::BoltzSubmarine(r) = &record.state.response else {
+            return Ok(false);
+        };
+        let tip = u64::from(self.env.flows.lockup_tip_height(record).await?);
+        Ok(refund_timelock_matured(tip, r.timeout_block_height))
+    }
+
+    async fn unclaimed_past_timeout(&self, record: &SwapRecord) -> Result<bool, Error> {
+        let CreateResponse::BoltzReverse(r) = &record.state.response else {
+            return Ok(false);
+        };
+        if claim_under_way(&record.state)
+            || self.env.flows.lockup_tip_height(record).await? < r.timeout_block_height
+        {
+            return Ok(false);
+        }
+        // An older copy of the record may not know of a claim that went out.
+        let spender = self.env.flows.lockup_spender(record).await?;
+        Ok(!spender.is_some_and(|s| s.pays_swap))
+    }
+
     async fn claim_now(&self) -> Result<SwapRecord, SwapError> {
+        // A first claim past the timeout would only reveal the preimage.
+        let past = self.unclaimed_past_timeout(&self.record()).await;
+        if past.unwrap_or(false) {
+            return self.persist(|r| r.phase = SwapPhase::Failed).await;
+        }
+        let rate = self.spend_fee_rate(Spend::Claim, &self.record()).await?;
+        self.claim_at(rate).await
+    }
+
+    /// Signs, saves and broadcasts a claim at `rate`.
+    async fn claim_at(&self, rate: f64) -> Result<SwapRecord, SwapError> {
         let signer = self.signer().await?;
+        let record = self.record();
         let preimage = swap_preimage(
             self.env.signer.as_ref(),
             signer.index,
-            self.record().state.preimage_salt.as_deref(),
+            record.state.preimage_salt.as_deref(),
         )
         .await?;
-        let rate = self.spend_fee_rate(Spend::Claim, &self.record()).await?;
-        let record = self
-            .persist(|r| {
-                r.state.claim_started = true;
-                r.state.claim_fee_rate.get_or_insert(rate);
-            })
-            .await?;
+        let attempt = ClaimAttempt {
+            fee_sat_per_vb: rate,
+            preimage_out: record.state.claim_started.into(),
+            swap: Some(self),
+        };
         let tx = match self
             .env
             .flows
-            .sign_claim(&record, &signer, &preimage, rate)
+            .sign_claim(&record, &signer, &preimage, &attempt)
             .await
         {
             Ok(tx) => tx,
             Err(e) => {
-                let retryable = spend_error_is_transient(&e)
+                let retryable = attempt.preimage_out()
+                    || spend_error_is_transient(&e)
                     || self.claim_has_time(&record).await.unwrap_or(true);
                 self.set_retryable(retryable);
                 return Err(SwapError::from_core(e, Some(&record.id)));
             }
         };
-        self.save_and_broadcast(Spend::Claim, tx).await
+        let saved = self
+            .persist(|r| {
+                r.state.pending_claim = Some(tx.clone());
+                r.state.claim_fee_rate = Some(rate);
+            })
+            .await;
+        // With the preimage out, a store that fails does not hold the claim
+        // back: the chain shows it to the next tick.
+        if !attempt.preimage_out() {
+            saved?;
+        }
+        self.broadcast_saved(Spend::Claim, tx, None).await
+    }
+
+    /// The rate to replace an unconfirmed claim at, when the current one has
+    /// risen clear of the rate it was signed at and the fee cap leaves room.
+    /// Bitcoin only: a cooperative Liquid claim does not signal
+    /// replaceability.
+    async fn claim_bump_rate(&self) -> Option<f64> {
+        let record = self.record();
+        let signed = record.state.claim_fee_rate?;
+        if matches!(DefaultFlows::chain_kind(&record), ChainKind::Liquid(_)) {
+            return None;
+        }
+        let rate = self.spend_fee_rate(Spend::Claim, &record).await.ok()?;
+        let bumped = rate.max(replacement_rate(signed));
+        (rate > signed * CLAIM_BUMP_TRIGGER && bumped <= self.under_way_rate_cap(&record))
+            .then_some(bumped)
+    }
+
+    /// The highest rate a claim already under way is signed at.
+    fn under_way_rate_cap(&self, record: &SwapRecord) -> f64 {
+        let rules = &self.env.fee_rules;
+        let liquid = matches!(DefaultFlows::chain_kind(record), ChainKind::Liquid(_));
+        let percent = rules.max_fee_percent.max(UNDER_WAY_CLAIM_MAX_FEE_PERCENT);
+        lockup_amount(record) as f64 * percent / 100.0 / spend_vsize(liquid) as f64
+    }
+
+    /// Broadcasts a saved claim, or, when the chain does not take it and the
+    /// current rate is well above its own, one signed anew.
+    async fn broadcast_saved_claim(
+        &self,
+        tx: SignedTx,
+        status: Option<&str>,
+    ) -> Result<SwapRecord, SwapError> {
+        let result = self.broadcast_saved(Spend::Claim, tx, status).await;
+        let refused = result
+            .as_ref()
+            .is_err_and(|e| e.code != SwapErrorCode::StoreFailed);
+        let state = self.record().state;
+        if refused && state.claim_started && state.pending_claim.is_some() {
+            if let Some(rate) = self.claim_bump_rate().await {
+                return self.claim_at(rate).await;
+            }
+        }
+        result
+    }
+
+    /// Whether a recorded claim or refund is in a block, or `None` when the
+    /// chain no longer has it: replaced or dropped from the mempool.
+    async fn spend_confirmed(
+        &self,
+        record: &SwapRecord,
+        txid: &str,
+    ) -> Result<Option<bool>, Error> {
+        let error = match self.env.flows.tx_confirmed(record, txid).await {
+            Ok(confirmed) => return Ok(Some(confirmed)),
+            Err(error) => error,
+        };
+        let tx = SignedTx {
+            txid: txid.to_string(),
+            hex: String::new(),
+        };
+        if self.env.flows.tx_seen(record, &tx).await? {
+            return Err(error);
+        }
+        Ok(None)
+    }
+
+    /// [`Self::spend_confirmed`] for the recorded refund, which is forgotten
+    /// when the chain no longer has it: the lockup is refunded again.
+    async fn recorded_refund_confirmed(&self, txid: &str) -> Result<Option<bool>, SwapError> {
+        let confirmed = self.spend_confirmed(&self.record(), txid).await;
+        let confirmed = confirmed.map_err(|e| self.chain_error(e))?;
+        if confirmed.is_none() {
+            self.persist(|r| {
+                r.state.refund_txid = None;
+                if r.phase == SwapPhase::Refunding {
+                    r.phase = SwapPhase::Refundable;
+                }
+            })
+            .await?;
+        }
+        Ok(confirmed)
     }
 
     /// Takes a reverse swap's claim one step on what the chain shows: a
@@ -2493,15 +3104,14 @@ impl Swap {
             }
         };
         if let Some(tx) = record.state.pending_claim.clone() {
-            return self.broadcast_saved(Spend::Claim, tx, status).await;
+            return self.broadcast_saved_claim(tx, status).await;
         }
         if let Some(txid) = record.state.claim_txid.clone() {
             if self
-                .env
-                .flows
-                .tx_confirmed(&record, &txid)
+                .spend_confirmed(&record, &txid)
                 .await
                 .map_err(chain_err)?
+                == Some(true)
             {
                 return self
                     .persist(|r| {
@@ -2515,11 +3125,20 @@ impl Swap {
         match flows.lockup_spender(&record).await.map_err(chain_err)? {
             Some(spender) if spender.pays_swap => {
                 if record.state.claim_txid.as_deref() == Some(spender.txid.as_str()) {
-                    self.persist(|r| {
-                        with_status(r);
-                        r.phase = SwapPhase::Claiming;
+                    let followed = self
+                        .persist(|r| {
+                            with_status(r);
+                            r.phase = SwapPhase::Claiming;
+                        })
+                        .await?;
+                    let Some(rate) = self.claim_bump_rate().await else {
+                        return Ok(followed);
+                    };
+                    // The claim it would replace still stands.
+                    self.claim_at(rate).await.or_else(|e| {
+                        log::warn!("Swap {}: claim not replaced: {}", record.id, e.message);
+                        Ok(self.record())
                     })
-                    .await
                 } else {
                     self.record_sent(Spend::Claim, &spender.txid, status).await
                 }
@@ -2557,11 +3176,15 @@ impl Swap {
                     }
                 }
                 if flows.lockup_unspent(&record).await.map_err(chain_err)? {
-                    self.persist(|r| {
-                        with_status(r);
-                        r.state.claim_txid = None;
-                    })
-                    .await?;
+                    let saved = self
+                        .persist(|r| {
+                            with_status(r);
+                            r.state.claim_txid = None;
+                        })
+                        .await;
+                    if !record.state.claim_started {
+                        saved?;
+                    }
                     return self.claim_now().await;
                 }
                 if claim_under_way(&record.state) {
@@ -2575,10 +3198,14 @@ impl Swap {
                         .await;
                 }
                 // Nothing of ours was ever locked or claimed: the maker's
-                // report stands.
-                let phase = status
-                    .map(|s| map_status(record.protocol, s, &record.state).phase)
-                    .unwrap_or(record.phase);
+                // report stands until the timeout.
+                let phase = if self.unclaimed_past_timeout(&record).await.unwrap_or(false) {
+                    SwapPhase::Failed
+                } else {
+                    status
+                        .map(|s| map_status(record.protocol, s, &record.state).phase)
+                        .unwrap_or(record.phase)
+                };
                 self.persist(|r| {
                     with_status(r);
                     r.phase = phase;
@@ -2615,8 +3242,8 @@ impl Swap {
     /// has handed the maker nothing.
     ///
     /// A claim already under way may have handed out the preimage, so it is
-    /// never refused here. It is signed at the higher of the rate its first
-    /// attempt passed the cap with and the current one (the recorded rate,
+    /// never refused here. It is signed at the higher of the recorded rate
+    /// (see [`SwapState::claim_fee_rate`]) and the current one (the recorded rate,
     /// or the ceiling when there is none, if no estimate can be read), held
     /// under [`UNDER_WAY_CLAIM_MAX_FEE_PERCENT`] of the lockup and never below
     /// the floor.
@@ -2635,7 +3262,8 @@ impl Swap {
         };
         let vsize = spend_vsize(liquid) as f64;
         let amount = lockup_amount(record) as f64;
-        if kind == Spend::Claim && claim_under_way(&record.state) {
+        let sent = record.state.claim_started || record.state.claim_txid.is_some();
+        if kind == Spend::Claim && sent {
             let recorded = record.state.claim_fee_rate;
             let rate = match (current, recorded) {
                 (Ok(current), Some(recorded)) => current.max(recorded),
@@ -2643,9 +3271,7 @@ impl Swap {
                 (Err(_), Some(recorded)) => recorded,
                 (Err(_), None) => ceiling,
             };
-            let percent = rules.max_fee_percent.max(UNDER_WAY_CLAIM_MAX_FEE_PERCENT);
-            let capped = amount * percent / 100.0 / vsize;
-            return Ok(rate.min(capped).max(floor));
+            return Ok(rate.min(self.under_way_rate_cap(record)).max(floor));
         }
         let rate = current.map_err(|e| {
             SwapError::for_swap(
@@ -2702,6 +3328,25 @@ impl Swap {
                 &record.id,
             )
         };
+        // Nobody has the preimage yet: too close to the timeout, it stays here.
+        if kind == Spend::Claim && !record.state.claim_started {
+            if !self.claim_has_time(&record).await.map_err(chain_err)? {
+                self.persist(|r| {
+                    if let Some(status) = status {
+                        r.raw_status = status.to_string();
+                    }
+                    r.state.pending_claim = None;
+                    r.state.claim_fee_rate = None;
+                })
+                .await?;
+                return Err(SwapError::for_swap(
+                    SwapErrorCode::SwapFailed,
+                    "too close to the lockup's timeout to send its claim",
+                    &record.id,
+                ));
+            }
+            self.persist(|r| r.state.claim_started = true).await?;
+        }
         let error = match self.env.flows.broadcast(&record, &tx).await {
             Ok(()) => return self.record_sent(kind, &tx.txid, status).await,
             Err(error) => error,
@@ -2737,6 +3382,10 @@ impl Swap {
                         *kind.pending(r) = None;
                     })
                     .await?;
+                    // Another deposit may still be there to refund.
+                    self.set_retryable(
+                        kind == Spend::Refund && self.lockup_left(&record).await.unwrap_or(true),
+                    );
                     return Err(SwapError::for_swap(
                         SwapErrorCode::SwapFailed,
                         format!(
@@ -2757,10 +3406,21 @@ impl Swap {
                 }
             }
         }
-        let retryable = match kind {
-            Spend::Refund => spend_error_is_transient(&error),
-            Spend::Claim => self.claim_has_time(&record).await.map_err(chain_err)?,
-        };
+        // A replacement the chain refused leaves the claim it was to replace.
+        if kind == Spend::Claim
+            && record.state.claim_txid.is_some()
+            && !spend_error_is_transient(&error)
+        {
+            return self
+                .persist(|r| {
+                    with_status(r);
+                    r.state.pending_claim = None;
+                })
+                .await;
+        }
+        // A claim that went out may have shown the preimage: it is tried
+        // until something spends the lockup.
+        let retryable = kind == Spend::Claim || spend_error_is_transient(&error);
         self.set_retryable(retryable);
         if status.is_some() {
             self.persist(with_status).await?;
@@ -2809,31 +3469,97 @@ impl Swap {
         .await
     }
 
-    /// Unwinds a `Refundable` swap. The driver does this on its own; it is
-    /// here for a caller who wants to decide.
+    /// Unwinds a `Refundable` swap, or a submarine swap in any phase whose
+    /// lockup is unspent past its timelock, with or without the maker. The
+    /// driver does this on its own; it is here for a caller who wants to
+    /// decide.
+    ///
+    /// The driver stops at a swap's end. On a submarine swap that ended,
+    /// `Settled` too, this takes back any other deposit still at its lockup
+    /// address; after a maker's claim that works once the timelock matures.
+    /// Follow it with [`Swap::watch`] or [`Swap::tick`] as any refund.
     pub async fn refund(&self) -> Result<SwapRecord, SwapError> {
         let _held = self.lock.lock().await;
         self.set_retryable(false);
         self.reload().await?;
-        let record = self.record();
-        if record.state.refund_txid.is_some() || record.phase == SwapPhase::Refunded {
-            return Ok(record);
+        let mut record = self.record();
+        if let Some(txid) = record.state.refund_txid.clone() {
+            if !record.phase.is_terminal() && record.phase != SwapPhase::Refundable {
+                if self.recorded_refund_confirmed(&txid).await?.is_some() {
+                    return Ok(record);
+                }
+                record = self.record();
+            }
         }
         if record.phase.is_terminal() {
-            return Err(SwapError::for_swap(
-                SwapErrorCode::SwapFailed,
-                format!(
-                    "swap {} is {}, not refundable",
-                    record.id,
-                    record.phase.as_str()
-                ),
-                &record.id,
-            ));
+            // A swap that ended can still have funds at its lockup: another
+            // deposit, one that arrived late, or a claim the maker reported
+            // and never made.
+            let outputs = if record.protocol == Protocol::BoltzSubmarine {
+                let outputs = self.env.flows.lockup_outputs(&record).await;
+                outputs.map_err(|e| self.chain_error(e))?
+            } else {
+                LockupOutputs {
+                    left: false,
+                    taken: false,
+                }
+            };
+            if !outputs.left
+                && (record.phase == SwapPhase::Refunded || record.state.refund_txid.is_some())
+            {
+                return Ok(record);
+            }
+            // Once it paid, the maker co-signs no refund.
+            if outputs.left && outputs.taken {
+                let open = self.refund_timelock_open(&record).await;
+                if !open.map_err(|e| self.chain_error(e))? {
+                    self.set_retryable(true);
+                    return Err(SwapError::for_swap(
+                        SwapErrorCode::SwapFailed,
+                        "another deposit is left at the lockup; it can be refunded once the \
+                         timelock matures",
+                        &record.id,
+                    ));
+                }
+            }
+            if !outputs.left {
+                return Err(SwapError::for_swap(
+                    SwapErrorCode::SwapFailed,
+                    format!(
+                        "swap {} is {}, not refundable",
+                        record.id,
+                        record.phase.as_str()
+                    ),
+                    &record.id,
+                ));
+            }
+            return match self.start_refund().await {
+                // It ends as it had.
+                Err(e) if self.refund_impossible(&e) => {
+                    self.persist(|r| {
+                        r.phase = record.phase;
+                        r.state = record.state;
+                    })
+                    .await?;
+                    Err(e)
+                }
+                result => result,
+            };
         }
         if let Some(tx) = record.state.pending_refund.clone() {
             return self.broadcast_saved(Spend::Refund, tx, None).await;
         }
         if record.phase != SwapPhase::Refundable {
+            let due = self.refund_due(&record).await.map_err(|e| {
+                SwapError::for_swap(
+                    SwapErrorCode::ChainUnreachable,
+                    format!("could not read the chain: {e:?}"),
+                    &record.id,
+                )
+            })?;
+            if due {
+                return self.start_refund().await;
+            }
             return Err(SwapError::for_swap(
                 SwapErrorCode::SwapFailed,
                 format!(
@@ -2970,7 +3696,8 @@ impl KaleidoSwap {
             })
             .map_err(|e| SwapError::from_core(e, None))?
             .into_inner(),
-            None => BoltzApiClientV2::new(base_url, Some(timeout)),
+            None => BoltzApiClientV2::new(base_url, Some(timeout))
+                .map_err(|e| SwapError::from_core(e, None))?,
         };
         let maker_url = api.base_url().to_string();
         let defaults = default_chain_urls(network);
@@ -3199,9 +3926,17 @@ impl KaleidoSwap {
             return Ok(QuoteAnswer::Refusal(refusal));
         }
         let miner = card.fees.miner_fees;
-        let (own_fee, partner_fee) =
-            split_service_fee(to_amount, percent, card.fees.partner_percentage);
-        let from_amount = to_amount + own_fee + partner_fee + miner;
+        let (from_amount, own_fee, partner_fee) = if from == Asset::BtcLiquid {
+            // The maker charges a Liquid deposit on the amount locked.
+            let from_amount = deposit_covering(to_amount, miner, percent);
+            let fee = from_amount - to_amount - miner;
+            let partner = partner_fee_part(fee, from_amount, card.fees.partner_percentage);
+            (from_amount, fee - partner, partner)
+        } else {
+            let (own, partner) =
+                split_service_fee(to_amount, percent, card.fees.partner_percentage);
+            (to_amount + own + partner + miner, own, partner)
+        };
         let limits = Limits {
             min: card.limits.minimal,
             max: card.limits.maximal,
@@ -3555,6 +4290,14 @@ impl KaleidoSwap {
             })?;
         }
 
+        // Nor is it handed out while the claim it leads to would be refused
+        // for its fee, or while that fee cannot be read.
+        if reverse {
+            Swap::new(self.env.clone(), record.clone())
+                .spend_fee_rate(Spend::Claim, &record)
+                .await?;
+        }
+
         // A submarine's lockup is ours to refund: its timeout must still lie
         // ahead, and on mainnet within the fourteen days a refund may wait.
         if let CreateResponse::BoltzSubmarine(r) = &record.state.response {
@@ -3583,9 +4326,25 @@ impl KaleidoSwap {
         }
 
         // swap_auth rides in the response, issued once. This write is the one
-        // that keeps it.
+        // that keeps it, and it never replaces an existing record.
+        let created = self
+            .env
+            .store
+            .create(&record)
+            .await
+            .map_err(|e| SwapError {
+                code: SwapErrorCode::StoreFailed,
+                message: format!("could not persist swap {}: {}", record.id, e.message),
+                swap_id: Some(record.id.clone()),
+            })?;
+        if !created {
+            return Err(SwapError::for_swap(
+                SwapErrorCode::MakerRejected,
+                "the maker returned a swap id already present in the store",
+                &record.id,
+            ));
+        }
         let swap = Swap::new(self.env.clone(), record);
-        swap.persist(|_| {}).await?;
         swap.persist(|r| r.phase = SwapPhase::AwaitingFunding)
             .await?;
         Ok(swap)
@@ -3618,7 +4377,10 @@ impl KaleidoSwap {
     /// A swap this instance or an earlier one started, by id.
     pub async fn swap(&self, id: &str) -> Result<Swap, SwapError> {
         match self.env.store.get(id).await? {
-            Some(record) => Ok(Swap::new(self.env.clone(), record)),
+            Some(record) => {
+                self.env.validate_record(&record, Some(id))?;
+                Ok(Swap::new(self.env.clone(), record))
+            }
             None => Err(SwapError::for_swap(
                 SwapErrorCode::SwapNotFound,
                 format!("no swap {id} in the store"),
@@ -3645,6 +4407,10 @@ impl KaleidoSwap {
                 continue;
             }
             let id = record.id.clone();
+            if let Err(error) = self.env.validate_record(&record, Some(&id)) {
+                report.errors.push(ResumeFailure { id, error });
+                continue;
+            }
             let swap = Swap::new(self.env.clone(), record);
             let after = match swap.tick().await {
                 Ok(after) => after,
@@ -3736,6 +4502,11 @@ mod tests {
     use crate::swaps::signing::KeypairSigner;
     use bitcoin::secp256k1::{Keypair, Secp256k1, SecretKey};
     use std::sync::Mutex;
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    mod regtest_nodes;
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    mod sim;
 
     // Hold invoices the signet maker issued (50 000 sat) and a regtest one
     // from lightning-invoice; only amount and prefix matter here.
@@ -4023,7 +4794,7 @@ mod tests {
         /// What `fee_estimates` answers; [`FAKE_ESTIMATES`] when unset.
         estimates: Mutex<Option<BTreeMap<u32, f64>>>,
         /// `fee_estimates` fails, as an unreachable Esplora does.
-        estimates_down: bool,
+        estimates_down: std::sync::atomic::AtomicBool,
         /// The rate each signed claim or refund was built at, in order.
         rates: Mutex<Vec<f64>>,
         /// The SHA-256 of the preimage each claim was built with, in order.
@@ -4105,7 +4876,10 @@ mod tests {
             Ok(())
         }
         async fn fee_estimates(&self, _record: &SwapRecord) -> Result<BTreeMap<u32, f64>, Error> {
-            if self.estimates_down {
+            if self
+                .estimates_down
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
                 return Err(Error::Generic("fee estimates unreachable".into()));
             }
             Ok(self
@@ -4120,10 +4894,12 @@ mod tests {
             record: &SwapRecord,
             signer: &dyn SpendSigner,
             preimage: &Preimage,
-            fee_sat_per_vb: f64,
+            attempt: &ClaimAttempt<'_>,
         ) -> Result<SignedTx, Error> {
             YieldOnce(false).await;
-            self.rates.lock().unwrap().push(fee_sat_per_vb);
+            self.rates.lock().unwrap().push(attempt.fee_sat_per_vb);
+            // As a cooperative claim: the preimage goes out with the request.
+            attempt.before_reveal().await?;
             self.claim_preimages
                 .lock()
                 .unwrap()
@@ -4228,6 +5004,19 @@ mod tests {
             let mut checks = self.confirm_checks.lock().unwrap();
             *checks += 1;
             Ok(self.refund_confirms_on.is_some_and(|n| *checks >= n))
+        }
+        async fn lockup_outputs(&self, record: &SwapRecord) -> Result<LockupOutputs, Error> {
+            let spender = self.lockup_spender(record).await?;
+            let refunded = self
+                .on_chain
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|t| t == "refund-txid");
+            Ok(LockupOutputs {
+                left: self.lockup_funded && spender.is_none() && !refunded,
+                taken: spender.is_some_and(|s| !s.pays_swap),
+            })
         }
         async fn lockup_unspent(&self, _record: &SwapRecord) -> Result<bool, Error> {
             if self.chain_down.load(std::sync::atomic::Ordering::Relaxed) {
@@ -4641,6 +5430,50 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_liquid_deposit_is_the_smallest_one_that_covers_the_invoice() {
+        // Amounts a KaleidoSwap maker asked for at 0.35 % and 500 sat.
+        for (invoice, deposit) in [
+            (50_000, 50_677),
+            (60_000, 60_712),
+            (60_001, 60_713),
+            (75_123, 75_888),
+            (100_000, 100_852),
+        ] {
+            assert_eq!(deposit_covering(invoice, 500, 0.35), deposit);
+        }
+        let net = |deposit: u64, rate: u64| deposit - deposit * rate / 1_000_000;
+        for (percent, rate) in [
+            (0.0, 0),
+            (0.1, 1_000),
+            (0.35, 3_500),
+            (0.9, 9_000),
+            (50.0, 500_000),
+        ] {
+            for target in 1_000..3_000 {
+                let deposit = deposit_covering(target, 150, percent);
+                assert!(net(deposit, rate) >= target + 150, "{percent} {target}");
+                assert!(net(deposit - 1, rate) < target + 150, "{percent} {target}");
+            }
+        }
+        assert_eq!(deposit_covering(u64::MAX, 500, 99.0), u64::MAX);
+    }
+
+    #[macros::async_test_all]
+    async fn a_liquid_submarine_is_priced_on_the_deposit() {
+        let h = harness();
+        let mut request = submarine_request(&fresh_invoice());
+        request.pay = Asset::BtcLiquid;
+        let q = h.kaleido.quote(request).await.unwrap().quote().unwrap();
+        assert_eq!(q.to_amount, 50_000);
+        // 0.1 % of 50 200, where the invoice alone gives 50.
+        assert_eq!(q.from_amount, 50_200);
+        assert_eq!(
+            q.from_amount - q.to_amount,
+            q.fees.maker + q.fees.partner + q.fees.miner
+        );
+    }
+
     #[macros::async_test_all]
     async fn submarine_is_priced_against_the_invoice_and_checks_its_network() {
         let h = harness();
@@ -4949,6 +5782,89 @@ mod tests {
         let expired = Quote { expires_at: 0, ..q };
         let err = h.kaleido.start(&expired, dest()).await.unwrap_err();
         assert_eq!(err.code, SwapErrorCode::QuoteExpired);
+    }
+
+    #[macros::async_test_all]
+    async fn start_keeps_the_first_record_for_an_existing_id() {
+        let h = harness();
+        let first = started_reverse(&h).await.record();
+        let q = reverse_quote(&h).await;
+        let err = h
+            .kaleido
+            .start(
+                &q,
+                StartOptions {
+                    destination: Some("tex1q50rtrmj2f8vl9tem8qpfw36ylw5jg9j24kmnvl".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, SwapErrorCode::MakerRejected);
+        let stored = h.store.get("rev-1").await.unwrap().unwrap();
+        assert_eq!(
+            serde_json::to_value(stored).unwrap(),
+            serde_json::to_value(first).unwrap()
+        );
+    }
+
+    #[macros::async_test_all]
+    async fn concurrent_starts_create_one_record() {
+        let h = harness();
+        let q = reverse_quote(&h).await;
+        let destination = || StartOptions {
+            destination: Some("tex1q50rtrmj2f8vl9tem8qpfw36ylw5jg9j24kmnvl".into()),
+            ..Default::default()
+        };
+        let (first, second) = futures_util::future::join(
+            h.kaleido.start(&q, destination()),
+            h.kaleido.start(&q, destination()),
+        )
+        .await;
+        assert_eq!(first.is_ok() as u8 + second.is_ok() as u8, 1);
+        let refused = first.err().or_else(|| second.err()).unwrap();
+        assert_eq!(refused.code, SwapErrorCode::MakerRejected);
+        let records = h.store.list().await.unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].phase, SwapPhase::AwaitingFunding);
+    }
+
+    #[macros::async_test_all]
+    async fn stored_records_stay_with_their_origin_and_network() {
+        let h = harness();
+        let swap = started_reverse(&h).await;
+        let mut record = swap.record();
+
+        record.maker_url = "https://MAKER.example:443/v2/".into();
+        h.store.put(&record).await.unwrap();
+        h.kaleido.swap("rev-1").await.unwrap();
+        swap.reload().await.unwrap();
+
+        record.maker_url = "https://maker.example/another/base".into();
+        h.store.put(&record).await.unwrap();
+        assert_eq!(
+            swap.reload().await.unwrap_err().code,
+            SwapErrorCode::StoreFailed
+        );
+
+        record.maker_url = "https://other.example/v2".into();
+        h.store.put(&record).await.unwrap();
+        assert_eq!(
+            swap.reload().await.unwrap_err().code,
+            SwapErrorCode::StoreFailed
+        );
+        assert_eq!(
+            h.kaleido.swap("rev-1").await.unwrap_err().code,
+            SwapErrorCode::StoreFailed
+        );
+
+        record.maker_url = "https://maker.example/v2".into();
+        record.network = Network::Regtest;
+        h.store.put(&record).await.unwrap();
+        let report = h.kaleido.resume().await.unwrap();
+        assert_eq!(report.errors.len(), 1);
+        assert_eq!(report.errors[0].error.code, SwapErrorCode::StoreFailed);
+        assert!(report.resumed.is_empty());
     }
 
     /// The preimage hash each reverse create sent, in order.
@@ -5440,7 +6356,11 @@ mod tests {
                 &record,
                 &indexed,
                 &Preimage::from_swap_key(&key_for(0)),
-                1.0,
+                &ClaimAttempt {
+                    fee_sat_per_vb: 1.0,
+                    preimage_out: false.into(),
+                    swap: None,
+                },
             )
             .await
             .unwrap_err();
@@ -5722,7 +6642,9 @@ mod tests {
         );
         assert_eq!(h.flows.refund.lock().unwrap().len(), 1);
 
-        // Anything else still ends the watch.
+        // The fake maker assigns every submarine the same id. Use a fresh
+        // store for this independent terminal error case.
+        let h = harness();
         let other = started_submarine(&h).await;
         h.maker.unknown_ids.lock().unwrap().push(other.id());
         let err = other.watch(|_| {}).await.unwrap_err();
@@ -5746,6 +6668,121 @@ mod tests {
         assert_eq!(err.code, SwapErrorCode::SwapFailed, "{}", err.message);
         assert_eq!(swap.phase(), SwapPhase::Refundable);
         assert_eq!(*h.flows.refund_failures.lock().unwrap(), u32::MAX - 1);
+    }
+
+    #[macros::async_test_all]
+    async fn a_reported_claim_does_not_settle_a_submarine_whose_lockup_is_untouched() {
+        // The maker reports the claim; the chain shows the funds unspent.
+        let h = harness_with(
+            Arc::new(MemoryStore::new()),
+            FakeFlows {
+                lockup_funded: true,
+                ..Default::default()
+            },
+        );
+        let swap = started_submarine(&h).await;
+        h.maker.script(&["transaction.claimed"]);
+        swap.tick().await.unwrap();
+        assert_eq!(swap.phase(), SwapPhase::Claiming);
+        assert!(h.flows.refund.lock().unwrap().is_empty());
+
+        // Once a transaction spends the lockup, the report stands.
+        *h.flows.spender.lock().unwrap() = Some(LockupSpender {
+            txid: "claim".into(),
+            pays_swap: false,
+        });
+        swap.tick().await.unwrap();
+        assert_eq!(swap.phase(), SwapPhase::Settled);
+
+        // A chain it cannot read settles nothing.
+        let blind = harness();
+        let swap = started_submarine(&blind).await;
+        blind
+            .flows
+            .chain_down
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        blind.maker.script(&["invoice.paid"]);
+        let err = swap.tick().await.unwrap_err();
+        assert_eq!(err.code, SwapErrorCode::ChainUnreachable);
+        assert_eq!(swap.phase(), SwapPhase::AwaitingFunding);
+    }
+
+    #[macros::async_test_all]
+    async fn a_reported_claim_that_never_reaches_the_chain_is_refunded_at_the_timeout() {
+        let store = Arc::new(MemoryStore::new());
+        let early = harness_with(store.clone(), FakeFlows::default());
+        let id = started_submarine(&early).await.id();
+
+        // The fake lockups time out at block 200.
+        let h = harness_with(
+            store,
+            FakeFlows {
+                lockup_funded: true,
+                tip: 200,
+                refund_confirms_on: Some(1),
+                ..Default::default()
+            },
+        );
+        let swap = h.kaleido.swap(&id).await.unwrap();
+        h.maker.script(&["transaction.claimed"]);
+        let mut seen = vec![];
+        swap.watch(|p| seen.push(p)).await.unwrap_err();
+        assert_eq!(
+            seen,
+            vec![
+                SwapPhase::Refundable,
+                SwapPhase::Refunding,
+                SwapPhase::Refunded
+            ]
+        );
+        assert_eq!(h.flows.refund.lock().unwrap().len(), 1);
+    }
+
+    #[macros::async_test_all]
+    async fn refund_takes_back_funds_left_at_the_lockup_of_an_ended_swap() {
+        for status in ["transaction.claimed", "swap.expired"] {
+            let store = Arc::new(MemoryStore::new());
+            let h = harness_with(store.clone(), FakeFlows::default());
+            let swap = started_submarine(&h).await;
+            h.maker.script(&[status]);
+            swap.tick().await.unwrap();
+            assert!(swap.phase().is_terminal(), "{status}");
+            let err = swap.refund().await.unwrap_err();
+            assert_eq!(err.code, SwapErrorCode::SwapFailed, "{status}");
+
+            // The same record, read against a chain where funds sit unspent.
+            let late = harness_with(
+                store,
+                FakeFlows {
+                    lockup_funded: true,
+                    ..Default::default()
+                },
+            );
+            let swap = late.kaleido.swap(&swap.id()).await.unwrap();
+            let record = swap.refund().await.unwrap();
+            assert_eq!(record.phase, SwapPhase::Refunding, "{status}");
+            assert_eq!(late.flows.refund.lock().unwrap().len(), 1, "{status}");
+
+            // A lockup something already spends is left alone.
+            let spent = harness_with(
+                Arc::new(MemoryStore::new()),
+                FakeFlows {
+                    lockup_funded: true,
+                    spender: Mutex::new(Some(LockupSpender {
+                        txid: "claim".into(),
+                        pays_swap: false,
+                    })),
+                    ..Default::default()
+                },
+            );
+            let swap = started_submarine(&spent).await;
+            spent.maker.script(&[status]);
+            swap.tick().await.ok();
+            if swap.phase().is_terminal() {
+                swap.refund().await.unwrap_err();
+                assert!(spent.flows.refund.lock().unwrap().is_empty(), "{status}");
+            }
+        }
     }
 
     #[macros::async_test_all]
@@ -6206,17 +7243,120 @@ mod tests {
             Some("claim-txid")
         );
 
-        // Close to the timeout, a failed claim broadcast ends the watch.
-        let (_, late) = with_unrecorded_claim(FakeFlows {
-            broadcast_failures: Mutex::new(1),
-            tip: 140,
+        // Close to the timeout, a claim whose preimage never left is not
+        // sent; one whose preimage may be out is tried on.
+        for started in [false, true] {
+            let (store, late) = with_unrecorded_claim(FakeFlows {
+                broadcast_failures: Mutex::new(1),
+                tip: 140,
+                ..Default::default()
+            })
+            .await;
+            let mut record = store.get("rev-1").await.unwrap().unwrap();
+            record.state.claim_started = started;
+            store.put(&record).await.unwrap();
+            let swap = late.kaleido.swap("rev-1").await.unwrap();
+            let err = swap.tick().await.unwrap_err();
+            assert_eq!(swap.keeps_watching(&err), started);
+            assert_eq!(swap.record().state.pending_claim.is_some(), started);
+            let refused = *late.flows.broadcast_failures.lock().unwrap() == 0;
+            assert_eq!(refused, started, "sent only when it may be out");
+        }
+    }
+
+    #[macros::test_all]
+    fn a_spend_is_ours_only_when_it_pays_nobody_else() {
+        let pays = |outputs: &[&str]| {
+            let outputs: Vec<String> = outputs.iter().map(|o| o.to_string()).collect();
+            pays_only(&outputs, "0014aa")
+        };
+        assert!(pays(&["0014AA"]));
+        assert!(pays(&["0014aa", ""]), "a Liquid fee output");
+        assert!(!pays(&["0014aa", "0014bb"]));
+        assert!(!pays(&["0014bb"]));
+        assert!(!pays(&[""]));
+        assert!(!pays(&[]));
+    }
+
+    #[macros::async_test_all]
+    async fn a_lockup_the_maker_took_settles_whatever_it_reports() {
+        let h = harness_with(
+            Arc::new(MemoryStore::new()),
+            FakeFlows {
+                spender: Mutex::new(Some(LockupSpender {
+                    txid: "maker-claim".into(),
+                    pays_swap: false,
+                })),
+                ..Default::default()
+            },
+        );
+        let swap = started_submarine(&h).await;
+        h.maker.script(&["transaction.refunded"]);
+        assert_eq!(swap.tick().await.unwrap().phase, SwapPhase::Settled);
+    }
+
+    #[macros::async_test_all]
+    async fn a_saved_claim_that_never_left_is_not_signed_anew_over_the_fee_cap() {
+        let (store, h) = with_unrecorded_claim(FakeFlows {
+            estimates: Mutex::new(Some(BTreeMap::from([(2, 50.0)]))),
+            chain_down: true.into(),
             ..Default::default()
         })
         .await;
+        let mut record = store.get("rev-1").await.unwrap().unwrap();
+        record.to_asset = Asset::BtcOnchain;
+        record.state.claim_fee_rate = Some(1.0);
+        store.put(&record).await.unwrap();
+        let swap = h.kaleido.swap("rev-1").await.unwrap();
+        swap.tick().await.unwrap_err();
+        assert!(h.flows.rates.lock().unwrap().is_empty(), "nothing signed");
+        let err = swap
+            .spend_fee_rate(Spend::Claim, &swap.record())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, SwapErrorCode::FeeTooHigh);
+    }
+
+    #[macros::async_test_all]
+    async fn past_the_timeout_an_unclaimed_reverse_swap_ends_unless_its_claim_is_on_chain() {
+        for (pays_swap, ended) in [(None, true), (Some(false), true), (Some(true), false)] {
+            let store = Arc::new(MemoryStore::new());
+            let first = harness_with(store.clone(), FakeFlows::default());
+            started_reverse(&first).await;
+            let late = harness_with(
+                store,
+                FakeFlows {
+                    tip: 200,
+                    spender: Mutex::new(pays_swap.map(|pays_swap| LockupSpender {
+                        txid: "spender".into(),
+                        pays_swap,
+                    })),
+                    ..Default::default()
+                },
+            );
+            late.maker.script(&["invoice.settled"]);
+            let swap = late.kaleido.swap("rev-1").await.unwrap();
+            let _ = swap.tick().await;
+            let _ = swap.tick().await;
+            assert_eq!(swap.phase() == SwapPhase::Failed, ended, "{pays_swap:?}");
+            assert!(late.flows.claim.lock().unwrap().is_empty());
+        }
+    }
+
+    #[macros::async_test_all]
+    async fn the_timeout_is_checked_only_when_the_status_moved_nothing() {
+        let store = Arc::new(MemoryStore::new());
+        let first = harness_with(store.clone(), FakeFlows::default());
+        started_reverse(&first).await;
+        let flows = FakeFlows {
+            tip: 200,
+            ..Default::default()
+        };
+        let late = harness_with(store, flows);
+        late.maker.script(&["transaction.mempool"]);
         let swap = late.kaleido.swap("rev-1").await.unwrap();
-        let err = swap.tick().await.unwrap_err();
-        assert!(!swap.keeps_watching(&err));
-        assert!(swap.record().state.pending_claim.is_some());
+        assert_eq!(swap.tick().await.unwrap().phase, SwapPhase::Funded);
+        assert_eq!(swap.tick().await.unwrap().phase, SwapPhase::Failed);
     }
 
     #[macros::async_test_all]
@@ -6225,6 +7365,7 @@ mod tests {
 
         // Nothing spends the lockup: the next attempt signs afresh.
         let (_, h) = with_unrecorded_claim(FakeFlows {
+            lockup_funded: true,
             broadcast_failures: Mutex::new(1),
             broadcast_refusal: missing(),
             ..Default::default()
@@ -6547,6 +7688,8 @@ mod tests {
     struct FlakyStore {
         inner: MemoryStore,
         failing_gets: Mutex<u32>,
+        /// Records holding a signed claim are not written.
+        refuse_claims: bool,
     }
 
     #[macros::async_trait]
@@ -6561,7 +7704,13 @@ mod tests {
             }
             self.inner.get(id).await
         }
+        async fn create(&self, record: &SwapRecord) -> Result<bool, SwapError> {
+            self.inner.create(record).await
+        }
         async fn put(&self, record: &SwapRecord) -> Result<(), SwapError> {
+            if self.refuse_claims && record.state.pending_claim.is_some() {
+                return Err(SwapError::new(SwapErrorCode::StoreFailed, "full"));
+            }
             self.inner.put(record).await
         }
         async fn list(&self) -> Result<Vec<SwapRecord>, SwapError> {
@@ -6572,17 +7721,15 @@ mod tests {
         }
     }
 
-    #[macros::async_test_all]
-    async fn watch_waits_out_a_store_it_cannot_read() {
-        let store = Arc::new(FlakyStore {
-            inner: MemoryStore::new(),
-            failing_gets: Mutex::new(0),
-        });
-        let maker = Arc::new(FakeMaker::default());
+    async fn reverse_over(
+        store: Arc<FlakyStore>,
+        maker: Arc<FakeMaker>,
+        flows: Arc<FakeFlows>,
+    ) -> Swap {
         let kaleido = KaleidoSwap::with_seams(
             KaleidoSwapOptions {
                 network: Network::Signet,
-                store: store.clone(),
+                store,
                 signer: Arc::new(FakeSigner::default()),
                 maker_url: None,
                 api_key: None,
@@ -6596,8 +7743,8 @@ mod tests {
                 reverse_timeout_headroom: None,
             },
             "https://maker.example/v2".into(),
-            maker.clone(),
-            Arc::new(FakeFlows::default()),
+            maker,
+            flows,
         )
         .unwrap();
         let q = kaleido
@@ -6606,7 +7753,7 @@ mod tests {
             .unwrap()
             .quote()
             .unwrap();
-        let swap = kaleido
+        kaleido
             .start(
                 &q,
                 StartOptions {
@@ -6615,11 +7762,42 @@ mod tests {
                 },
             )
             .await
-            .unwrap();
+            .unwrap()
+    }
+
+    #[macros::async_test_all]
+    async fn watch_waits_out_a_store_it_cannot_read() {
+        let store = Arc::new(FlakyStore {
+            inner: MemoryStore::new(),
+            failing_gets: Mutex::new(0),
+            refuse_claims: false,
+        });
+        let maker = Arc::new(FakeMaker::default());
+        let flows = Arc::new(FakeFlows::default());
+        let swap = reverse_over(store.clone(), maker.clone(), flows).await;
         *store.failing_gets.lock().unwrap() = 2;
         maker.script(&["transaction.confirmed", "invoice.settled"]);
         let done = swap.settled().await.unwrap();
         assert_eq!(done.phase, SwapPhase::Settled);
+    }
+
+    #[macros::async_test_all]
+    async fn a_store_that_cannot_save_a_claim_under_way_does_not_hold_it_back() {
+        let store = Arc::new(FlakyStore {
+            inner: MemoryStore::new(),
+            failing_gets: Mutex::new(0),
+            refuse_claims: true,
+        });
+        let maker = Arc::new(FakeMaker::default());
+        let flows = Arc::new(FakeFlows::default());
+        let swap = reverse_over(store, maker.clone(), flows.clone()).await;
+        maker.script(&["transaction.confirmed"]);
+        swap.tick().await.unwrap();
+        assert_eq!(*flows.broadcasts.lock().unwrap(), vec!["claim-txid"]);
+        assert_eq!(
+            swap.record().state.claim_txid.as_deref(),
+            Some("claim-txid")
+        );
     }
 
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
@@ -6639,11 +7817,30 @@ mod tests {
         };
         let (known, unknown) = ("aa".repeat(32), "bb".repeat(32));
         let (ours, theirs) = ("cc".repeat(32), "dd".repeat(32));
+        let deposit = "ee".repeat(32);
+        let out = |address: &str| {
+            serde_json::json!({
+                "scriptpubkey": script(address),
+                "scriptpubkey_address": address,
+                "value": 1_000,
+            })
+        };
+        let vin = |txid: &str, script: &str| {
+            serde_json::json!([
+                {"txid": txid, "vout": 0, "prevout": {"scriptpubkey": script}}
+            ])
+        };
+        let (mined, waiting) = (
+            serde_json::json!({"confirmed": true, "block_height": 1}),
+            serde_json::json!({"confirmed": false}),
+        );
         let history = serde_json::json!([
-            {"txid": theirs, "vin": [{"prevout": {"scriptpubkey": "0014ff"}}],
-             "vout": [{"scriptpubkey": script(lockup)}]},
-            {"txid": ours, "vin": [{"prevout": {"scriptpubkey": script(lockup)}}],
-             "vout": [{"scriptpubkey": script(refund)}]},
+            {"txid": theirs, "status": mined, "vin": vin(&known, "0014ff"),
+             "vout": [out(lockup)]},
+            {"txid": deposit, "status": mined, "vin": vin(&known, "0014ff"),
+             "vout": [out(lockup)]},
+            {"txid": ours, "status": waiting, "vin": vin(&deposit, &script(lockup)),
+             "vout": [out(refund)]},
         ]);
         // Esplora answers an unknown txid as unconfirmed on `/status` and
         // unspent on `/outspend`; only `/tx/:txid` says it does not know it.
@@ -6667,7 +7864,7 @@ mod tests {
             ),
         ]);
         let flows = DefaultFlows::new(
-            Arc::new(BoltzApiClientV2::new(base.clone(), None)),
+            Arc::new(BoltzApiClientV2::new(base.clone(), None).unwrap()),
             EsploraBitcoinClient::new(BitcoinChain::BitcoinSignet, &base, 5),
             EsploraLiquidClient::new(LiquidChain::LiquidTestnet, &base, 5),
         );
@@ -6693,7 +7890,17 @@ mod tests {
                 pays_swap: true
             })
         );
+        // One deposit is refunded in the mempool, which the output list does
+        // not show; the other is still there.
+        assert_eq!(
+            flows.lockup_outputs(&record).await.unwrap(),
+            LockupOutputs {
+                left: true,
+                taken: false
+            }
+        );
         record.state.refund_address = None;
+        assert!(flows.lockup_outputs(&record).await.unwrap().taken);
         assert_eq!(
             flows
                 .lockup_spender(&record)
@@ -6720,7 +7927,7 @@ mod tests {
         let flows_at = |tip: u32| {
             let base = stub_esplora(vec![("/blocks/tip/height".into(), 200, tip.to_string())]);
             DefaultFlows::new(
-                Arc::new(BoltzApiClientV2::new(base.clone(), None)),
+                Arc::new(BoltzApiClientV2::new(base.clone(), None).unwrap()),
                 EsploraBitcoinClient::new(BitcoinChain::BitcoinSignet, &base, 5),
                 EsploraLiquidClient::new(LiquidChain::LiquidTestnet, &base, 5),
             )
@@ -6856,7 +8063,7 @@ mod tests {
     #[macros::async_test_all]
     async fn a_fixed_fee_rate_is_used_without_reading_an_estimate() {
         let flows = FakeFlows {
-            estimates_down: true,
+            estimates_down: true.into(),
             ..Default::default()
         };
         let h = harness_with_options(Arc::new(MemoryStore::new()), flows, |o| {
@@ -6872,7 +8079,7 @@ mod tests {
         // A fixed rate under the chain's floor is raised to it: 0.5 is
         // accepted for Liquid, and a Bitcoin refund is signed at 1.
         let flows = FakeFlows {
-            estimates_down: true,
+            estimates_down: true.into(),
             lockup_funded: true,
             ..Default::default()
         };
@@ -6888,14 +8095,11 @@ mod tests {
 
     #[macros::async_test_all]
     async fn an_unreadable_fee_estimate_signs_nothing_and_is_waited_out() {
-        let h = harness_with(
-            Arc::new(MemoryStore::new()),
-            FakeFlows {
-                estimates_down: true,
-                ..Default::default()
-            },
-        );
+        let h = harness();
         let swap = started_reverse(&h).await;
+        h.flows
+            .estimates_down
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         h.maker.script(&["transaction.confirmed"]);
         let err = swap.tick().await.unwrap_err();
         assert_eq!(err.code, SwapErrorCode::ChainUnreachable);
@@ -6908,9 +8112,7 @@ mod tests {
 
     #[macros::async_test_all]
     async fn a_claim_whose_fee_would_eat_the_lockup_is_not_started_until_fees_fall() {
-        let flows = FakeFlows::default();
-        *flows.estimates.lock().unwrap() = Some(BTreeMap::from([(2, 50.0)]));
-        let h = harness_with_options(Arc::new(MemoryStore::new()), flows, |o| {
+        let h = harness_with_options(Arc::new(MemoryStore::new()), FakeFlows::default(), |o| {
             o.fee_policy = Some(FeePolicy {
                 liquid_max_sat_per_vb: Some(100.0),
                 ..Default::default()
@@ -6918,6 +8120,7 @@ mod tests {
         })
         .unwrap();
         let swap = started_reverse(&h).await;
+        *h.flows.estimates.lock().unwrap() = Some(BTreeMap::from([(2, 50.0)]));
         h.maker.script(&["transaction.confirmed"]);
         // 193 vB at 50 sat/vB is 9650 sat, over 10% of the 49 450 sat lockup.
         let err = swap.tick().await.unwrap_err();
@@ -6936,10 +8139,14 @@ mod tests {
     /// Starts a reverse swap over `flows` whose claim is already under way,
     /// with `recorded` as the rate its first attempt passed the cap with.
     async fn under_way_claim(flows: FakeFlows, recorded: Option<f64>) -> (Harness, Swap) {
+        use std::sync::atomic::Ordering;
         let flows = FakeFlows {
             lockup_funded: true,
             ..flows
         };
+        // The swap starts at ordinary rates.
+        let estimates = flows.estimates.lock().unwrap().take();
+        let down = flows.estimates_down.swap(false, Ordering::Relaxed);
         let h = harness_with_options(Arc::new(MemoryStore::new()), flows, |o| {
             o.fee_policy = Some(FeePolicy {
                 liquid_max_sat_per_vb: Some(1000.0),
@@ -6948,6 +8155,8 @@ mod tests {
         })
         .unwrap();
         let swap = started_reverse(&h).await;
+        *h.flows.estimates.lock().unwrap() = estimates;
+        h.flows.estimates_down.store(down, Ordering::Relaxed);
         let mut record = h.store.get("rev-1").await.unwrap().unwrap();
         record.state.claim_started = true;
         record.state.claim_fee_rate = recorded;
@@ -6977,7 +8186,7 @@ mod tests {
 
         // An unreadable estimate gives the recorded rate…
         let down = || FakeFlows {
-            estimates_down: true,
+            estimates_down: true.into(),
             ..Default::default()
         };
         let (h, swap) = under_way_claim(down(), Some(0.8)).await;
@@ -7007,11 +8216,11 @@ mod tests {
         let record = h.store.get("rev-1").await.unwrap().unwrap();
         assert!(record.state.claim_started);
         assert_eq!(record.state.claim_fee_rate, Some(0.3));
-        // A later estimate does not move the recorded rate.
+        // The claim that got signed moves it.
         *h.flows.estimates.lock().unwrap() = Some(BTreeMap::from([(2, 0.5)]));
         swap.tick().await.unwrap();
         let record = h.store.get("rev-1").await.unwrap().unwrap();
-        assert_eq!(record.state.claim_fee_rate, Some(0.3));
+        assert_eq!(record.state.claim_fee_rate, Some(0.5));
         assert_eq!(*h.flows.rates.lock().unwrap(), vec![0.3, 0.5]);
     }
 
@@ -7100,12 +8309,19 @@ mod tests {
             .await
             .unwrap();
         let record = swap.record();
-        store.put(&record).await.unwrap();
+        assert!(store.create(&record).await.unwrap());
+        let mut replacement = record.clone();
+        replacement.raw_status = "replacement".into();
+        assert!(!store.create(&replacement).await.unwrap());
         let back = store.get("rev-1").await.unwrap().unwrap();
         assert_eq!(
             serde_json::to_value(&back).unwrap(),
             serde_json::to_value(&record).unwrap()
         );
+        store.put(&replacement).await.unwrap();
+        let updated = store.get("rev-1").await.unwrap().unwrap();
+        assert_eq!(updated.raw_status, "replacement");
+        store.put(&record).await.unwrap();
         assert_eq!(store.list().await.unwrap().len(), 1);
         assert!(store.get("missing").await.unwrap().is_none());
         for bad in ["../escape", "a/b", ".hidden"] {
@@ -7197,6 +8413,43 @@ mod tests {
         let len = all.len();
         all.dedup();
         assert_eq!(all.len(), len, "an index was handed out twice");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    #[test]
+    fn file_store_instances_create_one_record() {
+        let dir = std::env::temp_dir().join(format!(
+            "kaleidoswap-store-create-shared-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let h = harness();
+        let record = {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            runtime.block_on(started_reverse(&h)).record()
+        };
+        let creators: Vec<_> = (0..8)
+            .map(|_| {
+                let (dir, record) = (dir.clone(), record.clone());
+                std::thread::spawn(move || {
+                    let store = FileStore::new(dir);
+                    tokio::runtime::Builder::new_current_thread()
+                        .build()
+                        .unwrap()
+                        .block_on(store.create(&record))
+                        .unwrap()
+                })
+            })
+            .collect();
+        let created = creators
+            .into_iter()
+            .map(|creator| creator.join().unwrap())
+            .filter(|created| *created)
+            .count();
+        assert_eq!(created, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

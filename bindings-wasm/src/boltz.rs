@@ -12,7 +12,7 @@ use crate::swap::TxParams;
 use ::kaleidoswap::boltz::{
     BoltzApiClientV2, BoltzWsApi as CoreBoltzWsApi, BoltzWsConfig, CreateChainRequest,
     CreateChainResponse, CreateReverseRequest, CreateReverseResponse, CreateSubmarineRequest,
-    SwapStatus,
+    CreateSubmarineResponse, SwapStatus,
 };
 use ::kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 use ::kaleidoswap::network::Chain;
@@ -260,14 +260,16 @@ pub struct BoltzClient {
 
 #[wasm_bindgen]
 impl BoltzClient {
-    /// `new BoltzClient(baseUrl, timeoutSecs?)`
+    /// `new BoltzClient(baseUrl, timeoutSecs?)`. `baseUrl` must use HTTPS,
+    /// except for loopback HTTP development endpoints.
     #[wasm_bindgen(constructor)]
     pub fn new(base_url: StringArg, timeout_secs: Option<u64>) -> Result<BoltzClient, JsValue> {
         Ok(BoltzClient {
             inner: BoltzApiClientV2::new(
                 str_arg(base_url, "baseUrl")?,
                 timeout_secs.map(std::time::Duration::from_secs),
-            ),
+            )
+            .map_err(core_err)?,
         })
     }
 
@@ -435,7 +437,13 @@ impl BoltzClient {
             false,
             rgb_contract_id.as_deref(),
         )?;
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self
+            .inner
+            .retained_submarine_pair(&req.from, &req.to, req.pair_hash.as_deref())
+            .map_err(core_err)?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context =
             match ::kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
@@ -450,28 +458,13 @@ impl BoltzClient {
                 Some(trusted) => {
                     let pair_card = self
                         .inner
-                        .get_submarine_pairs()
+                        .get_submarine_pair_asset_context(from_currency, to_currency)
                         .await
-                        .map_err(core_err)?
-                        .expected_liquid_asset_context(from_currency, to_currency)
                         .map_err(core_err)?;
                     Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
                 }
                 None => None,
             };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_submarine_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
-        };
         let resp = self.inner.post_swap_req(&req).await.map_err(core_err)?;
         if let Some(contract_id) = rgb_contract_id {
             let Chain::Bitcoin(chain) = from_chain else {
@@ -529,7 +522,13 @@ impl BoltzClient {
             true,
             rgb_contract_id.as_deref(),
         )?;
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self
+            .inner
+            .retained_reverse_pair(&req.from, &req.to, req.pair_hash.as_deref())
+            .map_err(core_err)?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context =
             match ::kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
@@ -544,10 +543,8 @@ impl BoltzClient {
                 Some(trusted) => {
                     let pair_card = self
                         .inner
-                        .get_reverse_pairs()
+                        .get_reverse_pair_asset_context(from_currency, to_currency)
                         .await
-                        .map_err(core_err)?
-                        .expected_liquid_asset_context(from_currency, to_currency)
                         .map_err(core_err)?;
                     Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
                 }
@@ -565,19 +562,6 @@ impl BoltzClient {
             return Err(arg_err(
                 "reverse swap request needs preimageHash or invoice",
             ));
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_reverse_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
         };
         let resp = self
             .inner
@@ -635,7 +619,13 @@ impl BoltzClient {
         {
             return Err(arg_err("USDT-RGB chain swaps are unsupported"));
         }
-        // The pin resolves before any I/O, so a missing one never creates a
+        // Resolve the complete card the caller previously fetched before any
+        // maker I/O. The opaque pairHash alone cannot recreate those terms.
+        let accepted_pair = self
+            .inner
+            .retained_chain_pair(&req.from, &req.to, req.pair_hash.as_deref())
+            .map_err(core_err)?;
+        // The local asset pin resolves before any I/O, so a missing one never creates a
         // swap; the maker's pair card is then only cross-checked against it.
         let expected_asset_context =
             match ::kaleidoswap::LiquidAssetContext::trusted_lusdt_for_swap(
@@ -650,10 +640,8 @@ impl BoltzClient {
                 Some(trusted) => {
                     let pair_card = self
                         .inner
-                        .get_chain_pairs()
+                        .get_chain_pair_asset_context(from_currency, to_currency)
                         .await
-                        .map_err(core_err)?
-                        .expected_liquid_asset_context(from_currency, to_currency)
                         .map_err(core_err)?;
                     Some(trusted.cross_check_pair_card(pair_card).map_err(core_err)?)
                 }
@@ -663,19 +651,6 @@ impl BoltzClient {
             (::kaleidoswap::network::Currency::LUsdt, _) => (expected_asset_context, None),
             (_, ::kaleidoswap::network::Currency::LUsdt) => (None, expected_asset_context),
             _ => (None, None),
-        };
-        // A pinned pairHash binds the response to the card the caller
-        // accepted; a card the maker has since replaced is refused.
-        let accepted_pair = match req.pair_hash.as_deref() {
-            Some(hash) => self
-                .inner
-                .get_chain_pairs()
-                .await
-                .map_err(core_err)?
-                .accepted(&req.from, &req.to, Some(hash))
-                .map_err(core_err)?
-                .cloned(),
-            None => None,
         };
         let preimage_hash = req.preimage_hash;
         let resp = self
@@ -875,6 +850,8 @@ impl BoltzClient {
     // ---- Recovery ----------------------------------------------------------
 
     /// Recover a credential by signing with the restored per-swap taker key.
+    /// Waits out the maker's rate limit for up to a minute, so several
+    /// recoveries in a row take a while.
     #[wasm_bindgen(js_name = recoverSwapAuth)]
     pub async fn recover_swap_auth(
         &self,
@@ -997,9 +974,8 @@ impl BoltzWsApi {
     }
 
     /// Stop `runWsLoop`: close the socket and stop reconnecting. Its promise
-    /// then resolves. `free()` cannot do this while the loop runs, because
-    /// the loop holds the stream too; without `close()` a Node process
-    /// watching a swap never exits. A closed stream stays closed.
+    /// then resolves. Freeing the final stream object also stops the loop. A
+    /// closed stream stays closed.
     #[wasm_bindgen(js_name = close)]
     pub async fn shutdown(&self) {
         self.inner.shutdown().await
@@ -1045,10 +1021,30 @@ pub fn validate_reverse_timeout_headroom(
         .map_err(core_err)
 }
 
+/// Refuse to fund a submarine swap whose refund timeout has passed at
+/// `currentHeight` or, on mainnet, lies more than fourteen days ahead: the
+/// lockup is ours again only at that timeout. `chain` is `"bitcoin"` or
+/// `"liquid"`; `currentHeight` is that chain's tip from a trusted source.
+#[wasm_bindgen(js_name = validateSubmarineRefundTimeout)]
+pub fn validate_submarine_refund_timeout(
+    response: CreateSubmarineResponseJs,
+    network: StringArg,
+    chain: StringArg,
+    current_height: u32,
+) -> Result<(), JsValue> {
+    let response: CreateSubmarineResponse = from_js(response.into())?;
+    let network = str_arg(network, "network")?;
+    let chain = build_chain(&str_arg(chain, "chain")?, &network)?;
+    response
+        .validate_refund_timeout(chain, current_height)
+        .map_err(core_err)
+}
+
 /// Refuse to fund a chain swap whose claim leg (`toChain`, the server's lock)
 /// is within `minClaimHeadroomBlocks` of its timeout at `toHeight`, or whose
-/// lockup leg on `fromChain` does not outlast it. `fromChain`/`toChain` are
-/// `"bitcoin"` or `"liquid"`; both heights come from trusted chain sources.
+/// lockup leg on `fromChain` does not outlast it or, on mainnet, times out
+/// more than fourteen days ahead. `fromChain`/`toChain` are `"bitcoin"` or
+/// `"liquid"`; both heights come from trusted chain sources.
 #[wasm_bindgen(js_name = validateChainTimeoutHeadroom)]
 pub fn validate_chain_timeout_headroom(
     response: CreateChainResponseJs,

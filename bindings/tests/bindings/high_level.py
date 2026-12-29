@@ -55,11 +55,19 @@ class DictStore(sdk.SwapStore):
     """What an application provides: a database, here a dict."""
 
     def __init__(self):
+        self.lock = threading.Lock()
         self.records = {}
         self.index = 0
 
     def get(self, id):
         return self.records.get(id)
+
+    def create(self, id, record_json):
+        with self.lock:
+            if id in self.records:
+                return False
+            self.records[id] = record_json
+            return True
 
     def put(self, id, record_json):
         self.records[id] = record_json

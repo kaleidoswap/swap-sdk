@@ -8,7 +8,7 @@
 //! keep the user's coins from a refund for longer than Boltz ever needs.
 
 use crate::error::Error;
-use crate::network::Chain;
+use crate::network::{BitcoinChain, Chain, LiquidChain};
 
 /// Least time left on a lockup Boltz funds: six hours.
 const MIN_CLAIM_WINDOW_MINUTES: u32 = 6 * 60;
@@ -49,10 +49,29 @@ pub fn validate_refund_timeout(chain: Chain, timeout: u32, tip: u32) -> Result<(
     Ok(())
 }
 
+/// [`validate_refund_timeout`] where its block times hold. The fourteen-day
+/// bound assumes ten-minute Bitcoin and one-minute Liquid blocks; a test
+/// network (Mutinynet's thirty-second blocks) only gets the timeout checked
+/// to lie ahead of the tip.
+pub fn validate_user_lockup_timeout(chain: Chain, timeout: u32, tip: u32) -> Result<(), Error> {
+    let mainnet = matches!(
+        chain,
+        Chain::Bitcoin(BitcoinChain::Bitcoin) | Chain::Liquid(LiquidChain::Liquid)
+    );
+    if mainnet {
+        return validate_refund_timeout(chain, timeout, tip);
+    }
+    if timeout <= tip {
+        return Err(Error::Protocol(format!(
+            "Timeout already passed: {timeout} at tip {tip}"
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::network::{BitcoinChain, LiquidChain};
 
     const BTC: Chain = Chain::Bitcoin(BitcoinChain::Bitcoin);
     const LBTC: Chain = Chain::Liquid(LiquidChain::Liquid);
@@ -79,5 +98,15 @@ mod tests {
     fn refund_timeout_must_lie_ahead() {
         assert!(validate_refund_timeout(BTC, 1_000, 1_000).is_err());
         assert!(validate_refund_timeout(BTC, 999, 1_000).is_err());
+    }
+
+    #[test]
+    fn user_lockup_timeout_is_bounded_on_mainnet_only() {
+        let signet = Chain::Bitcoin(BitcoinChain::BitcoinSignet);
+        assert!(validate_user_lockup_timeout(BTC, 1_000 + 2_016, 1_000).is_ok());
+        assert!(validate_user_lockup_timeout(BTC, 1_000 + 2_017, 1_000).is_err());
+        assert!(validate_user_lockup_timeout(LBTC, 1_000 + 20_161, 1_000).is_err());
+        assert!(validate_user_lockup_timeout(signet, 1_000 + 40_000, 1_000).is_ok());
+        assert!(validate_user_lockup_timeout(signet, 1_000, 1_000).is_err());
     }
 }

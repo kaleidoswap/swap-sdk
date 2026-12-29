@@ -23,6 +23,10 @@ const MAX_CALLER_FUNDED_OUTPUTS: usize = 128;
 const LIQUID_MIN_RELAY_FEE_DENOMINATOR: usize = 10;
 use secp256k1_musig::{musig, Scalar};
 use std::collections::HashSet;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::{fmt, str::FromStr};
 
 use elements::encode::serialize;
@@ -40,7 +44,7 @@ use super::{
         BoltzApiClientV2, ChainSwapDetails, Cooperative, CreateReverseResponse,
         CreateSubmarineResponse, Side, SwapTree, SwapTxKind, SwapType, ToSign,
     },
-    wrappers::SwapScriptCommon,
+    wrappers::{ClaimPolicy, SwapScriptCommon},
 };
 use crate::fees::{create_tx_with_fee, Fee};
 
@@ -844,13 +848,16 @@ impl LiquidSwapScript {
     ) -> Result<Option<(OutPoint, TxOut)>, Error> {
         let address = self.to_address(network)?;
         let context = self.resolved_asset_context(network);
-        // Exact amounts are part of the security contract for claims and all
-        // caller-funded non-policy-asset spends. Legacy L-BTC refunds retain
-        // their historical behavior: refund whatever positive amount actually
-        // reached the correctly identified HTLC, including underpayments.
-        let require_exact_amount =
-            tx_kind == SwapTxKind::Claim || self.requires_caller_funded_pset();
+        // Exact amounts are part of the security contract for claims, which
+        // reveal the preimage. A refund reveals nothing and pays the sender's
+        // own address, so it takes back whatever positive amount actually
+        // reached the correctly identified HTLC, of any asset.
+        let require_exact_amount = tx_kind == SwapTxKind::Claim;
         let mut first_validation_error = None;
+        // A refund prefers the output of the quoted amount and otherwise takes
+        // the largest, so a small output someone else sent to the address
+        // does not stand in for the deposit.
+        let mut largest: Option<(u64, OutPoint, TxOut)> = None;
 
         for (outpoint, output) in candidates {
             if output.script_pubkey != address.script_pubkey()
@@ -860,11 +867,16 @@ impl LiquidSwapScript {
             }
 
             match decode_swap_output(&output, self.blinding_secret(), context.swap_asset) {
-                Ok(secrets)
-                    if secrets.value == self.expected_amount
-                        || (!require_exact_amount && secrets.value > 0) =>
-                {
+                Ok(secrets) if secrets.value == self.expected_amount => {
                     return Ok(Some((outpoint, output)));
+                }
+                Ok(secrets) if !require_exact_amount && secrets.value > 0 => {
+                    if largest
+                        .as_ref()
+                        .is_none_or(|(value, ..)| secrets.value > *value)
+                    {
+                        largest = Some((secrets.value, outpoint, output));
+                    }
                 }
                 Ok(secrets) => {
                     first_validation_error.get_or_insert_with(|| {
@@ -880,7 +892,9 @@ impl LiquidSwapScript {
             }
         }
 
-        if let Some(error) = first_validation_error {
+        if let Some((_, outpoint, output)) = largest {
+            Ok(Some((outpoint, output)))
+        } else if let Some(error) = first_validation_error {
             Err(error)
         } else {
             Ok(None)
@@ -1064,10 +1078,35 @@ impl LiquidSwapScript {
     }
 }
 
+#[derive(Clone)]
+struct LiquidClaimContext {
+    client: Arc<dyn LiquidClient>,
+    policy: ClaimPolicy,
+    finalized: Arc<AtomicBool>,
+}
+
+struct ValidatedLiquidPset {
+    tx: Transaction,
+    swap_input_index: usize,
+    prevouts: Vec<TxOut>,
+}
+
+impl fmt::Debug for LiquidClaimContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LiquidClaimContext")
+            .field("network", &self.client.network())
+            .field("policy", &self.policy)
+            .field("finalized", &self.finalized.load(Ordering::Acquire))
+            .finish()
+    }
+}
+
 /// Immutable swap intent used to validate and finalize a caller-funded PSET.
 ///
 /// The wallet never gets authority to change the swap outpoint, payment script,
 /// swap amount, asset ids, timeout mode, genesis hash, or effective fee cap.
+/// Claims also retain their trusted chain client and policy so finalization can
+/// re-establish claimability after the funding wallet returns the PSET.
 #[derive(Debug, Clone)]
 pub struct PreparedLiquidSpend {
     kind: SwapTxKind,
@@ -1081,9 +1120,13 @@ pub struct PreparedLiquidSpend {
     amount: u64,
     max_fee: u64,
     template: LiquidPsetTemplate,
+    claim_context: Option<LiquidClaimContext>,
 }
 
 impl PreparedLiquidSpend {
+    /// Construct a caller-funded refund intent. Claims must use
+    /// [`crate::swaps::SwapScript::prepare_liquid_claim`] so their trusted
+    /// chain client and claim policy remain available at finalization.
     pub fn new(
         kind: SwapTxKind,
         swap_script: LiquidSwapScript,
@@ -1092,6 +1135,56 @@ impl PreparedLiquidSpend {
         funding_utxo: TxOut,
         genesis_hash: BlockHash,
         max_fee: u64,
+    ) -> Result<Self, Error> {
+        if kind == SwapTxKind::Claim {
+            return Err(Error::Protocol(
+                "Caller-funded Liquid claims must be prepared with SwapScript::prepare_liquid_claim"
+                    .to_string(),
+            ));
+        }
+        Self::new_inner(
+            kind,
+            swap_script,
+            output_address,
+            (funding_outpoint, funding_utxo),
+            genesis_hash,
+            max_fee,
+            None,
+        )
+    }
+
+    pub(crate) fn new_claim(
+        swap_script: LiquidSwapScript,
+        output_address: &str,
+        (funding_outpoint, funding_utxo): (OutPoint, TxOut),
+        genesis_hash: BlockHash,
+        max_fee: u64,
+        client: Arc<dyn LiquidClient>,
+        policy: ClaimPolicy,
+    ) -> Result<Self, Error> {
+        Self::new_inner(
+            SwapTxKind::Claim,
+            swap_script,
+            output_address,
+            (funding_outpoint, funding_utxo),
+            genesis_hash,
+            max_fee,
+            Some(LiquidClaimContext {
+                client,
+                policy,
+                finalized: Arc::new(AtomicBool::new(false)),
+            }),
+        )
+    }
+
+    fn new_inner(
+        kind: SwapTxKind,
+        swap_script: LiquidSwapScript,
+        output_address: &str,
+        (funding_outpoint, funding_utxo): (OutPoint, TxOut),
+        genesis_hash: BlockHash,
+        max_fee: u64,
+        claim_context: Option<LiquidClaimContext>,
     ) -> Result<Self, Error> {
         if !swap_script.requires_caller_funded_pset() {
             return Err(Error::Protocol(
@@ -1139,7 +1232,11 @@ impl PreparedLiquidSpend {
                 "Liquid swap witness_utxo does not pay the expected swap script".to_string(),
             ));
         }
-        if secrets.value != swap_script.expected_amount {
+        let amount_ok = match kind {
+            SwapTxKind::Claim => secrets.value == swap_script.expected_amount,
+            SwapTxKind::Refund => secrets.value > 0,
+        };
+        if !amount_ok {
             return Err(Error::Protocol(format!(
                 "Liquid swap amount mismatch: expected {}, got {}",
                 swap_script.expected_amount, secrets.value
@@ -1236,6 +1333,7 @@ impl PreparedLiquidSpend {
             amount: secrets.value,
             max_fee,
             template,
+            claim_context,
         })
     }
 
@@ -1243,7 +1341,9 @@ impl PreparedLiquidSpend {
         self.template.clone()
     }
 
-    pub fn finalize_claim(
+    /// Validate the funded PSET, recheck the lockup, and add the claim witness.
+    /// A successful prepared claim can be finalized only once across clones.
+    pub async fn finalize_claim(
         &self,
         funded: FundedLiquidPset,
         keys: &Keypair,
@@ -1264,7 +1364,39 @@ impl PreparedLiquidSpend {
                 "Claim preimage does not match the swap hashlock".to_string(),
             ));
         }
-        self.finalize(funded, keys, Some(preimage.to_vec()))
+        let claim_context = self.claim_context.as_ref().ok_or_else(|| {
+            Error::Protocol(
+                "Caller-funded Liquid claim is missing its trusted finalization context"
+                    .to_string(),
+            )
+        })?;
+        if claim_context.finalized.load(Ordering::Acquire) {
+            return Err(Error::Protocol(
+                "Prepared Liquid claim has already been finalized".to_string(),
+            ));
+        }
+        let validated = self.validate_finalization(funded, keys)?;
+        claim_context
+            .policy
+            .ensure_liquid_claimable(
+                claim_context.client.as_ref(),
+                &self.funding_outpoint,
+                &self.funding_utxo.script_pubkey,
+                self.swap_script.locktime,
+            )
+            .await?;
+        claim_context
+            .finalized
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| {
+                Error::Protocol("Prepared Liquid claim has already been finalized".to_string())
+            })?;
+
+        let finalized = self.finalize_validated(validated, keys, Some(preimage.to_vec()));
+        if finalized.is_err() {
+            claim_context.finalized.store(false, Ordering::Release);
+        }
+        finalized
     }
 
     pub fn finalize_refund(
@@ -1286,6 +1418,15 @@ impl PreparedLiquidSpend {
         keys: &Keypair,
         preimage: Option<Vec<u8>>,
     ) -> Result<Transaction, Error> {
+        let validated = self.validate_finalization(funded, keys)?;
+        self.finalize_validated(validated, keys, preimage)
+    }
+
+    fn validate_finalization(
+        &self,
+        funded: FundedLiquidPset,
+        keys: &Keypair,
+    ) -> Result<ValidatedLiquidPset, Error> {
         let expected_pubkey = match self.kind {
             SwapTxKind::Claim => self.swap_script.receiver_pubkey.inner,
             SwapTxKind::Refund => self.swap_script.sender_pubkey.inner,
@@ -1302,8 +1443,26 @@ impl PreparedLiquidSpend {
         }
         let pset = PartiallySignedTransaction::from_str(&funded.pset)
             .map_err(|e| Error::Protocol(format!("Invalid funded Liquid PSET: {e}")))?;
-        let (mut tx, swap_input_index, prevouts) =
+        let (tx, swap_input_index, prevouts) =
             self.validate_funded_pset(&pset, &funded.payment_output_secrets)?;
+        Ok(ValidatedLiquidPset {
+            tx,
+            swap_input_index,
+            prevouts,
+        })
+    }
+
+    fn finalize_validated(
+        &self,
+        validated: ValidatedLiquidPset,
+        keys: &Keypair,
+        preimage: Option<Vec<u8>>,
+    ) -> Result<Transaction, Error> {
+        let ValidatedLiquidPset {
+            mut tx,
+            swap_input_index,
+            prevouts,
+        } = validated;
         let frozen_tx = tx.clone();
 
         let spend_script = match self.kind {
@@ -2751,6 +2910,10 @@ impl SwapScriptCommon for LiquidSwapScript {
         self.receiver_pubkey
     }
 
+    fn hashlock(&self) -> hash160::Hash {
+        self.hashlock
+    }
+
     /// Compute the Musig partial signature.
     /// This is used to cooperatively close a Submarine or Chain Swap.
     fn partial_sign(
@@ -3103,6 +3266,7 @@ fn tx_size(tx: &Transaction, is_discount_ct: bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{atomic::AtomicU32, Mutex};
 
     /// An explicit prevout must not be described with the PSET fields that
     /// only a confidential one can carry.
@@ -3999,7 +4163,7 @@ mod tests {
         ));
         let extra = test_script(None, None, 0).to_address(network).unwrap();
         let chain_client = crate::swaps::ChainClient::new();
-        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None);
+        let boltz_api = BoltzApiClientV2::new("http://127.0.0.1:1/v2".to_string(), None).unwrap();
 
         let error = script
             .prepare_liquid_claim(crate::swaps::LiquidPsetParams {
@@ -4125,39 +4289,15 @@ mod tests {
     }
 
     #[macros::test_all]
-    fn legacy_lbtc_refunds_accept_actual_amount_but_lusdt_remains_exact() {
+    fn refunds_accept_the_actual_amount_and_claims_remain_exact() {
         let network = LiquidChain::LiquidRegtest;
         let policy_asset = network.bitcoin();
-        let legacy = test_script(None, Some(LiquidAssetContext::legacy_lbtc(network)), 42);
-        let outpoint = OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0);
-        let underpaid = explicit_output(
-            legacy.to_address(network).unwrap().script_pubkey(),
-            policy_asset,
-            21,
-        );
-
-        assert!(legacy
-            .select_utxo(
-                vec![(outpoint, underpaid.clone())],
-                network,
-                None,
-                SwapTxKind::Refund,
-            )
-            .unwrap()
-            .is_some());
-        assert!(legacy
-            .select_utxo(
-                vec![(outpoint, underpaid)],
-                network,
-                None,
-                SwapTxKind::Claim,
-            )
-            .is_err());
-
         let swap_asset = elements::AssetId::from_str(
             "1111111111111111111111111111111111111111111111111111111111111111",
         )
         .unwrap();
+        let outpoint = OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0);
+        let legacy = test_script(None, Some(LiquidAssetContext::legacy_lbtc(network)), 42);
         let lusdt = test_script(
             None,
             Some(LiquidAssetContext {
@@ -4166,19 +4306,133 @@ mod tests {
             }),
             42,
         );
-        let wrong_amount = explicit_output(
-            lusdt.to_address(network).unwrap().script_pubkey(),
-            swap_asset,
-            21,
-        );
-        assert!(lusdt
-            .select_utxo(
-                vec![(outpoint, wrong_amount)],
-                network,
-                None,
-                SwapTxKind::Refund,
-            )
-            .is_err());
+
+        for (script, asset) in [(&legacy, policy_asset), (&lusdt, swap_asset)] {
+            let lockup = |value| {
+                explicit_output(
+                    script.to_address(network).unwrap().script_pubkey(),
+                    asset,
+                    value,
+                )
+            };
+            for value in [21, 63] {
+                assert!(script
+                    .select_utxo(
+                        vec![(outpoint, lockup(value))],
+                        network,
+                        None,
+                        SwapTxKind::Refund,
+                    )
+                    .unwrap()
+                    .is_some());
+                assert!(script
+                    .select_utxo(
+                        vec![(outpoint, lockup(value))],
+                        network,
+                        None,
+                        SwapTxKind::Claim,
+                    )
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Liquid swap amount mismatch"));
+            }
+            assert!(script
+                .select_utxo(
+                    vec![(outpoint, lockup(0))],
+                    network,
+                    None,
+                    SwapTxKind::Refund,
+                )
+                .is_err());
+
+            // Among several outputs a refund takes the quoted amount, and
+            // without one the largest, wherever it sits in the list.
+            let at = |vout| OutPoint::new(elements::Txid::from_byte_array([0; 32]), vout);
+            let pick = |values: &[u64]| {
+                let candidates = values
+                    .iter()
+                    .enumerate()
+                    .map(|(vout, value)| (at(vout as u32), lockup(*value)))
+                    .collect::<Vec<_>>();
+                script
+                    .select_utxo(candidates, network, None, SwapTxKind::Refund)
+                    .unwrap()
+                    .unwrap()
+                    .0
+            };
+            assert_eq!(pick(&[1, 42, 63]), at(1));
+            assert_eq!(pick(&[1, 21, 5]), at(1));
+            assert_eq!(pick(&[0, 7]), at(1));
+        }
+    }
+
+    struct PreparedClaimChain {
+        tip: AtomicU32,
+        status: Mutex<Option<crate::network::OutputStatus>>,
+        queries: Mutex<Vec<(OutPoint, Script)>>,
+    }
+
+    impl PreparedClaimChain {
+        fn claimable() -> Self {
+            Self {
+                tip: AtomicU32::new(100),
+                status: Mutex::new(Some(crate::network::OutputStatus {
+                    block_height: Some(100),
+                    spend: crate::network::OutputSpend::Unspent,
+                })),
+                queries: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn set_tip(&self, tip: u32) {
+            self.tip.store(tip, Ordering::Release);
+        }
+
+        fn set_spend(&self, spend: crate::network::OutputSpend) {
+            self.status.lock().unwrap().as_mut().unwrap().spend = spend;
+        }
+    }
+
+    #[macros::async_trait]
+    impl LiquidClient for PreparedClaimChain {
+        async fn get_address_utxos(
+            &self,
+            _address: &elements::Address,
+        ) -> Result<Vec<(OutPoint, TxOut)>, Error> {
+            unreachable!()
+        }
+
+        async fn get_genesis_hash(&self) -> Result<BlockHash, Error> {
+            Ok(BlockHash::from_byte_array([0; 32]))
+        }
+
+        async fn get_tx(&self, _txid: elements::Txid) -> Result<Transaction, Error> {
+            unreachable!()
+        }
+
+        async fn broadcast_tx(&self, _signed_tx: &Transaction) -> Result<String, Error> {
+            unreachable!()
+        }
+
+        async fn get_tip_height(&self) -> Result<u32, Error> {
+            Ok(self.tip.load(Ordering::Acquire))
+        }
+
+        async fn get_output_status(
+            &self,
+            outpoint: &OutPoint,
+            script_pubkey: &Script,
+        ) -> Result<Option<crate::network::OutputStatus>, Error> {
+            self.queries
+                .lock()
+                .unwrap()
+                .push((*outpoint, script_pubkey.clone()));
+            Ok(*self.status.lock().unwrap())
+        }
+
+        fn network(&self) -> LiquidChain {
+            LiquidChain::LiquidRegtest
+        }
     }
 
     fn prepared_lusdt_claim() -> (
@@ -4199,6 +4453,21 @@ mod tests {
         elements::AssetId,
         Keypair,
         Preimage,
+    ) {
+        let (prepared, swap_asset, policy_asset, keys, preimage, _) =
+            prepared_lusdt_claim_with_client(payment_blinding_key);
+        (prepared, swap_asset, policy_asset, keys, preimage)
+    }
+
+    fn prepared_lusdt_claim_with_client(
+        payment_blinding_key: Option<elements::secp256k1_zkp::PublicKey>,
+    ) -> (
+        PreparedLiquidSpend,
+        elements::AssetId,
+        elements::AssetId,
+        Keypair,
+        Preimage,
+        Arc<PreparedClaimChain>,
     ) {
         let network = LiquidChain::LiquidRegtest;
         let policy_asset = network.bitcoin();
@@ -4231,17 +4500,18 @@ mod tests {
             .unwrap_or(output_address);
         let outpoint = OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0);
         let funding_utxo = explicit_output(Script::new(), swap_asset, 42);
-        let prepared = PreparedLiquidSpend::new(
-            SwapTxKind::Claim,
+        let client = Arc::new(PreparedClaimChain::claimable());
+        let prepared = PreparedLiquidSpend::new_claim(
             script,
             &output_address.to_string(),
-            outpoint,
-            funding_utxo,
+            (outpoint, funding_utxo),
             BlockHash::from_byte_array([0; 32]),
             1_000,
+            client.clone(),
+            ClaimPolicy::default(),
         )
         .unwrap();
-        (prepared, swap_asset, policy_asset, keys, preimage)
+        (prepared, swap_asset, policy_asset, keys, preimage, client)
     }
 
     fn fund_explicit_pset(
@@ -4295,6 +4565,21 @@ mod tests {
         elements::AssetId,
         Keypair,
     ) {
+        prepared_lusdt_refund_of(42).unwrap()
+    }
+
+    /// A refund of a lockup that holds `locked` of a swap expecting 42.
+    fn prepared_lusdt_refund_of(
+        locked: u64,
+    ) -> Result<
+        (
+            PreparedLiquidSpend,
+            elements::AssetId,
+            elements::AssetId,
+            Keypair,
+        ),
+        Error,
+    > {
         let network = LiquidChain::LiquidRegtest;
         let policy_asset = network.bitcoin();
         let swap_asset = elements::AssetId::from_str(
@@ -4325,16 +4610,57 @@ mod tests {
             script,
             &output_address.to_string(),
             OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0),
-            explicit_output(Script::new(), swap_asset, 42),
+            explicit_output(Script::new(), swap_asset, locked),
             BlockHash::from_byte_array([0; 32]),
             1_000,
-        )
-        .unwrap();
-        (prepared, swap_asset, policy_asset, keys)
+        )?;
+        Ok((prepared, swap_asset, policy_asset, keys))
     }
 
     #[macros::test_all]
-    fn caller_funded_pset_signs_real_swap_index_and_preserves_wallet_witness() {
+    fn caller_funded_refund_returns_the_amount_the_lockup_holds() {
+        for locked in [21, 63] {
+            let (prepared, swap_asset, policy_asset, keys) =
+                prepared_lusdt_refund_of(locked).unwrap();
+            assert_eq!(prepared.template().amount, locked);
+            let secrets = |value| LiquidOutputSecrets {
+                value,
+                ..explicit_payment_secrets(swap_asset)
+            };
+
+            let pset = fund_explicit_pset(&prepared, policy_asset, 100);
+            let tx = prepared
+                .finalize_refund(
+                    FundedLiquidPset {
+                        pset: pset.to_string(),
+                        payment_output_secrets: secrets(locked),
+                    },
+                    &keys,
+                )
+                .unwrap();
+            assert_eq!(tx.output[0].value, Value::Explicit(locked));
+
+            // A funded PSET that pays the quoted amount instead is refused.
+            let mut quoted = fund_explicit_pset(&prepared, policy_asset, 100);
+            quoted.outputs_mut()[0].amount = Some(42);
+            assert!(prepared
+                .finalize_refund(
+                    FundedLiquidPset {
+                        pset: quoted.to_string(),
+                        payment_output_secrets: secrets(42),
+                    },
+                    &keys,
+                )
+                .is_err());
+        }
+        assert!(prepared_lusdt_refund_of(0)
+            .unwrap_err()
+            .to_string()
+            .contains("Liquid swap amount mismatch"));
+    }
+
+    #[macros::async_test_all]
+    async fn caller_funded_pset_signs_real_swap_index_and_preserves_wallet_witness() {
         let (prepared, swap_asset, policy_asset, keys, preimage) = prepared_lusdt_claim();
         assert_eq!(prepared.template().max_fee, 1_000);
         let pset = fund_explicit_pset(&prepared, policy_asset, 100);
@@ -4342,13 +4668,75 @@ mod tests {
             pset: pset.to_string(),
             payment_output_secrets: explicit_payment_secrets(swap_asset),
         };
-        let tx = prepared.finalize_claim(funded, &keys, &preimage).unwrap();
+        let retry = prepared.clone();
+        let tx = prepared
+            .finalize_claim(funded, &keys, &preimage)
+            .await
+            .unwrap();
 
         assert_eq!(tx.input.len(), 2);
         assert_eq!(tx.input[0].witness.script_witness, vec![vec![1]]);
         assert_eq!(tx.input[1].previous_output, prepared.funding_outpoint);
         assert_eq!(tx.input[1].witness.script_witness.len(), 4);
         assert_eq!(tx.output[0].value, Value::Explicit(42));
+
+        let retry_pset = fund_explicit_pset(&retry, policy_asset, 100);
+        let error = retry
+            .finalize_claim(
+                FundedLiquidPset {
+                    pset: retry_pset.to_string(),
+                    payment_output_secrets: explicit_payment_secrets(swap_asset),
+                },
+                &keys,
+                &preimage,
+            )
+            .await
+            .unwrap_err();
+        assert!(error.message().contains("already been finalized"));
+    }
+
+    #[macros::async_test_all]
+    async fn caller_funded_claim_revalidates_chain_state_at_finalization() {
+        let (prepared, swap_asset, policy_asset, keys, preimage, client) =
+            prepared_lusdt_claim_with_client(None);
+
+        client.set_spend(crate::network::OutputSpend::SpentUnconfirmed);
+        let conflicting = fund_explicit_pset(&prepared, policy_asset, 100);
+        let error = prepared
+            .finalize_claim(
+                FundedLiquidPset {
+                    pset: conflicting.to_string(),
+                    payment_output_secrets: explicit_payment_secrets(swap_asset),
+                },
+                &keys,
+                &preimage,
+            )
+            .await
+            .unwrap_err();
+        assert!(error.message().contains("conflicting spend"));
+
+        client.set_spend(crate::network::OutputSpend::Unspent);
+        client.set_tip(140);
+        let near_timeout = fund_explicit_pset(&prepared, policy_asset, 100);
+        let error = prepared
+            .finalize_claim(
+                FundedLiquidPset {
+                    pset: near_timeout.to_string(),
+                    payment_output_secrets: explicit_payment_secrets(swap_asset),
+                },
+                &keys,
+                &preimage,
+            )
+            .await
+            .unwrap_err();
+        assert!(error.message().contains("Too close to the swap timeout"));
+
+        let queries = client.queries.lock().unwrap();
+        assert_eq!(queries.len(), 2);
+        assert!(queries.iter().all(|(outpoint, script_pubkey)| {
+            *outpoint == prepared.funding_outpoint
+                && *script_pubkey == prepared.funding_utxo.script_pubkey
+        }));
     }
 
     #[macros::test_all]
@@ -4383,8 +4771,8 @@ mod tests {
             .contains("locktime"));
     }
 
-    #[macros::test_all]
-    fn caller_funded_pset_requires_policy_fee_input_with_typed_error() {
+    #[macros::async_test_all]
+    async fn caller_funded_pset_requires_policy_fee_input_with_typed_error() {
         let (prepared, swap_asset, _, keys, preimage) = prepared_lusdt_claim();
         let mut pset = PartiallySignedTransaction::from_str(&prepared.template().pset).unwrap();
         pset.add_output(PsetOutput::new_explicit(
@@ -4402,13 +4790,14 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err();
         assert!(matches!(error, Error::LiquidFeeAssetRequired));
         assert_eq!(error.name(), "liquid_fee_asset_required");
     }
 
-    #[macros::test_all]
-    fn caller_funded_pset_rejects_fee_cap_lusdt_skim_and_duplicate_input() {
+    #[macros::async_test_all]
+    async fn caller_funded_pset_rejects_fee_cap_lusdt_skim_and_duplicate_input() {
         let (prepared, swap_asset, policy_asset, keys, preimage) = prepared_lusdt_claim();
 
         let over_cap = fund_explicit_pset(&prepared, policy_asset, 1_001);
@@ -4421,6 +4810,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err()
             .message()
             .contains("exceeds pinned cap"));
@@ -4436,6 +4826,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .is_err());
 
         let mut duplicate = fund_explicit_pset(&prepared, policy_asset, 100);
@@ -4450,13 +4841,14 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err()
             .message()
             .contains("duplicate inputs"));
     }
 
-    #[macros::test_all]
-    fn caller_funded_pset_rejects_confidentiality_prevout_and_relay_tampering() {
+    #[macros::async_test_all]
+    async fn caller_funded_pset_rejects_confidentiality_prevout_and_relay_tampering() {
         let (prepared, swap_asset, policy_asset, keys, preimage) = prepared_lusdt_claim();
 
         let mut unexpected_blinding = fund_explicit_pset(&prepared, policy_asset, 100);
@@ -4474,6 +4866,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err();
         assert!(error.message().contains("payment blinding key"));
 
@@ -4493,6 +4886,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err();
         assert!(error.message().contains("non_witness_utxo"));
 
@@ -4506,6 +4900,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err();
         assert!(error.message().contains("minimum relay fee"));
 
@@ -4524,6 +4919,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err();
         assert!(error.message().contains("payment blinding key"));
     }
@@ -4592,8 +4988,8 @@ mod tests {
         assert!(!unconfidential.template().payment_requires_blinding);
     }
 
-    #[macros::test_all]
-    fn caller_funded_pset_accepts_proven_confidential_input_payout_and_change() {
+    #[macros::async_test_all]
+    async fn caller_funded_pset_accepts_proven_confidential_input_payout_and_change() {
         use elements::{RangeProof, SurjectionProof};
 
         let secp = Secp256k1::new();
@@ -4706,6 +5102,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap();
         assert!(tx.output[0].asset.is_confidential());
         assert!(tx.output[0].value.is_confidential());
@@ -4762,14 +5159,17 @@ mod tests {
         let lockup_secrets = funding_utxo
             .unblind(&secp, lockup_blinder.secret_key())
             .unwrap();
-        let prepared = PreparedLiquidSpend::new(
-            SwapTxKind::Claim,
+        let prepared = PreparedLiquidSpend::new_claim(
             script,
             &output_address.to_string(),
-            OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0),
-            funding_utxo,
+            (
+                OutPoint::new(elements::Txid::from_byte_array([0; 32]), 0),
+                funding_utxo,
+            ),
             BlockHash::from_byte_array([0; 32]),
             1_000,
+            Arc::new(PreparedClaimChain::claimable()),
+            ClaimPolicy::default(),
         )
         .unwrap();
         (prepared, lockup_secrets, keys, preimage)
@@ -4851,25 +5251,11 @@ mod tests {
     /// what it handed back is a PSET no Elements parser will accept, the same
     /// failure class as an unpaired explicit field, found at broadcast instead
     /// of here.
-    #[macros::test_all]
-    fn caller_funded_pset_rechecks_the_confidential_lockup_blind_proofs() {
+    #[macros::async_test_all]
+    async fn caller_funded_pset_rechecks_the_confidential_lockup_blind_proofs() {
         let (prepared, lockup_secrets, keys, preimage) = prepared_confidential_lusdt_claim();
 
-        // Intact, a confidential lockup claims like any other.
         let (intact, payment_secrets) = fund_confidential_pset(&prepared, &lockup_secrets, 100);
-        let tx = prepared
-            .finalize_claim(
-                FundedLiquidPset {
-                    pset: intact.to_string(),
-                    payment_output_secrets: payment_secrets.clone(),
-                },
-                &keys,
-                &preimage,
-            )
-            .unwrap();
-        assert_eq!(tx.input[1].previous_output, prepared.funding_outpoint);
-        assert_eq!(tx.input[1].witness.script_witness.len(), 4);
-
         let (mut no_asset_proof, _) = fund_confidential_pset(&prepared, &lockup_secrets, 100);
         no_asset_proof.inputs_mut()[1].blind_asset_proof = None;
         let error = prepared
@@ -4881,6 +5267,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err();
         assert!(error.message().contains("missing blind asset proof"));
 
@@ -4895,6 +5282,7 @@ mod tests {
                 &keys,
                 &preimage,
             )
+            .await
             .unwrap_err();
         assert!(error.message().contains("missing blind value proof"));
 
@@ -4914,13 +5302,29 @@ mod tests {
             .finalize_claim(
                 FundedLiquidPset {
                     pset: wrong_asset_proof.to_string(),
+                    payment_output_secrets: payment_secrets.clone(),
+                },
+                &keys,
+                &preimage,
+            )
+            .await
+            .unwrap_err();
+        assert!(error.message().contains("blind proofs do not match"));
+
+        // Intact, a confidential lockup claims like any other.
+        let tx = prepared
+            .finalize_claim(
+                FundedLiquidPset {
+                    pset: intact.to_string(),
                     payment_output_secrets: payment_secrets,
                 },
                 &keys,
                 &preimage,
             )
-            .unwrap_err();
-        assert!(error.message().contains("blind proofs do not match"));
+            .await
+            .unwrap();
+        assert_eq!(tx.input[1].previous_output, prepared.funding_outpoint);
+        assert_eq!(tx.input[1].witness.script_witness.len(), 4);
     }
 
     #[macros::test_all]
@@ -5372,6 +5776,7 @@ mod tests {
             "http://127.0.0.1:9".to_string(),
             Some(std::time::Duration::from_secs(1)),
         )
+        .unwrap()
     }
 
     #[macros::async_test_all]

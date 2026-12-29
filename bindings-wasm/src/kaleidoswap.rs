@@ -4,8 +4,9 @@
 // carries values across the boundary.
 //
 // The store and the signer are JS objects the application provides:
-//   store  = { get(id) -> record | undefined, put(record), list() -> record[],
-//              nextIndex() -> bigint | number }   (each may return a Promise)
+//   store  = { get(id) -> record | undefined, create(record) -> boolean,
+//              put(record), list() -> record[], nextIndex() -> bigint | number }
+//              (each may return a Promise)
 //   signer = { publicKey(index) -> hex, derivePreimage(index) -> { preimage },
 //              signSchnorr(index, sighash) -> hex,
 //              musigNonce(index, session) -> hex,
@@ -227,6 +228,14 @@ impl hl::SwapStore for JsStore {
         }
         record_from_plain(out).map(Some).map_err(hl_store_err)
     }
+    async fn create(&self, record: &hl::SwapRecord) -> Result<bool, hl::SwapError> {
+        let value = plain_record(record).map_err(hl_store_err)?;
+        let out = call_js(&self.0 .0, "create", &[value])
+            .await
+            .map_err(hl_store_err)?;
+        out.as_bool()
+            .ok_or_else(|| hl_store_err("create() must return a boolean"))
+    }
     async fn put(&self, record: &hl::SwapRecord) -> Result<(), hl::SwapError> {
         let value = plain_record(record).map_err(hl_store_err)?;
         call_js(&self.0 .0, "put", &[value])
@@ -447,7 +456,7 @@ impl KaleidoSwap {
             .map_err(|_| arg_err("options.signer is required"))?;
         if !store.is_object() {
             return Err(arg_err(
-                "options.store must be an object with get/put/list/nextIndex",
+                "options.store must be an object with get/create/put/list/nextIndex",
             ));
         }
         if !signer.is_object() {
