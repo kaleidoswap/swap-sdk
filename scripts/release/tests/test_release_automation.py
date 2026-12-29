@@ -1102,7 +1102,7 @@ class WorkflowInvariantTests(unittest.TestCase):
         build = (ROOT / ".github/workflows/release-build.yaml").read_text()
         install = (
             "      - name: Install locked tooling for npm consumer type checks\n"
-            "        working-directory: typescript-sdk\n"
+            "        working-directory: packages/typescript\n"
             "        run: npm ci --ignore-scripts --no-audit --no-fund\n"
         )
         for name, job in [
@@ -1169,7 +1169,7 @@ class WorkflowInvariantTests(unittest.TestCase):
         # The npm job's id-token scope is justified only by provenance; if the
         # manifest field goes, the scope must go with it.
         contents = (ROOT / ".github/workflows/release.yaml").read_text()
-        manifest = ROOT / "typescript-sdk/package.json"
+        manifest = ROOT / "packages/typescript/package.json"
         original = manifest.read_text(encoding="utf-8")
         payload = json.loads(original)
         payload["publishConfig"].pop("provenance", None)

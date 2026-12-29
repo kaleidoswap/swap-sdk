@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const root = new URL("../../", import.meta.url);
+const root = new URL("../../../", import.meta.url);
 const contract = JSON.parse(
   readFileSync(
     process.argv[2] ?? new URL("tests/fixtures/maker-swap-schema.json", root),

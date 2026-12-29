@@ -205,7 +205,7 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           cache: npm
-          cache-dependency-path: typescript-sdk/package-lock.json
+          cache-dependency-path: packages/typescript/package-lock.json
           node-version: ${{ env.NODE_VERSION }}
       - name: Set up pinned Rust
         run: |
@@ -214,46 +214,46 @@ jobs:
       - name: Install pinned wasm-pack
         run: cargo install wasm-pack --version "${WASM_PACK_VERSION}" --locked
       - name: Install locked TypeScript dependencies
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check serde-derived swap DTO declarations
         run: make check-swap-types
       - name: Check supported maker schema compatibility
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: node scripts/check-swap-schema.mjs
       - name: Build fresh WASM bindings
         run: make wasm-pack-build
       - name: Typecheck
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm run typecheck
       - name: Lint
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm run lint
       - name: Check formatting
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm run format:check
       - name: Test
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm test
       - name: Build
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm run build
       # The examples import the package by name, so this typechecks them the
       # way a consumer compiles them — and fails when the public surface drifts
       # away from the code we tell partners to copy.
       - name: Typecheck the examples
-        working-directory: typescript-sdk/examples
+        working-directory: packages/typescript/examples
         run: |
           npm install --no-audit --no-fund
           npm run typecheck
       - name: Pack and install in a clean consumer
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm run smoke:package
       # npm 12 changed the shape of `npm pack --json` (npm/cli#9247). Node 22
       # still ships npm 10, so pack once more with npm 12 itself: the next such
       # change then fails here rather than on the first runner that upgrades.
       - name: Pack and install with npm 12
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: |
           npm install --no-audit --no-fund --prefix "${RUNNER_TEMP}/npm-next" "npm@${NPM_NEXT_VERSION}"
           export PATH="${RUNNER_TEMP}/npm-next/node_modules/.bin:${PATH}"
@@ -263,8 +263,8 @@ jobs:
       # pull request loads it in a browser. Firefox ships with this runner image,
       # which is the same one the release build runs this script on.
       - name: Pack and install in a clean browser consumer
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm run smoke:browser-package
       - name: Audit production dependencies
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm audit --omit=dev

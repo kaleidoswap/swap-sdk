@@ -2,7 +2,7 @@
 /**
  * Clean-consumer smoke test for a packed React Native tarball.
  *
- * The counterpart of typescript-sdk/scripts/smoke-package.mjs for the other
+ * The counterpart of packages/typescript/scripts/smoke-package.mjs for the other
  * npm package: the tarball's inventory must match the allowlist, it must carry
  * no compiled code, its embedded native-artifacts manifest must be valid for
  * its own version, it must install into an empty project, and its `exports`

@@ -276,18 +276,18 @@ jobs:
           --version "${{ needs.release-ready.outputs.version }}"
           --npm
       - name: Install locked tooling for npm consumer type checks
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Clean-install the registry npm tarball in Node
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: >-
           node scripts/smoke-package.mjs
-          "../registry-npm/kaleidoswap-${{ needs.release-ready.outputs.version }}.tgz"
+          "../../registry-npm/kaleidoswap-${{ needs.release-ready.outputs.version }}.tgz"
       - name: Clean-install the registry npm tarball in Firefox
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: >-
           node scripts/smoke-browser-package.mjs
-          "../registry-npm/kaleidoswap-${{ needs.release-ready.outputs.version }}.tgz"
+          "../../registry-npm/kaleidoswap-${{ needs.release-ready.outputs.version }}.tgz"
       # This is the package-structure smoke test and deliberately keeps lifecycle
       # scripts off. verify-react-native-install, below, is where postinstall runs
       # for real against both public distribution channels.

@@ -63,6 +63,9 @@ not necessarily part of this SDK.
   `examples/probes`, and still run by the same name; `scripts/` is split into
   `scripts/release` and `scripts/checks`; the React Native example helper
   `simple/kaleido.ts` is `simple/common.ts`.
+- The TypeScript package's source moved from `typescript-sdk` to
+  `packages/typescript`, beside `packages/react-native`. The published npm
+  package is unchanged.
 
 ### Deprecated
 

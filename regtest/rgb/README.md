@@ -100,7 +100,7 @@ The same pinned LDK image is compatible with that revision. Set
 state, build the TypeScript package and the wallet bridge, then run:
 
 ```sh
-npm --prefix typescript-sdk run build
+npm --prefix packages/typescript run build
 cargo +1.96.0 build --manifest-path regtest/rgb/Cargo.toml --locked
 regtest/rgb/regtest.sh up
 MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
@@ -114,7 +114,7 @@ node regtest/rgb/ts-run.ts
 Node 22.18 or newer can execute the TypeScript source directly. Type checking:
 
 ```sh
-typescript-sdk/node_modules/.bin/tsc -p regtest/rgb/tsconfig.json
+packages/typescript/node_modules/.bin/tsc -p regtest/rgb/tsconfig.json
 ```
 
 The driver checks submarine success, a cancelled-invoice submarine refund,
@@ -249,7 +249,7 @@ cargo +1.96.0 build --manifest-path regtest/rgb/Cargo.toml
 # In the companion maker checkout:
 # cargo +1.96.0 build -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 make wasm-pack-build
-cd typescript-sdk && npm run build && cd ..
+(cd packages/typescript && npm run build)
 RGB_MAKER_BIN=/path/to/kaleidoswap-maker regtest/rgb/target/debug/rgb-sdk-regtest serve
 ```
 

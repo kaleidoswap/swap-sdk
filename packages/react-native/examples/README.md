@@ -2,7 +2,7 @@
 
 Two folders, the same examples in every language
 ([Rust](../../../examples/README.md), [Python](../../../bindings/python/examples/README.md),
-[TypeScript](../../../typescript-sdk/examples/README.md)). Here they are functions, not
+[TypeScript](../../typescript/examples/README.md)). Here they are functions, not
 scripts: what the others read from the environment, these take as arguments.
 
 - **`simple/`** uses the high-level `KaleidoSwap` surface: you name what you pay

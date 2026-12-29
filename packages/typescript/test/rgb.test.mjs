@@ -13,7 +13,10 @@ import {
 // Synthetic Bitcoin/PSBT vectors. Actual RGB proof validation belongs to rgb-lib.
 const vectors = JSON.parse(
   await readFile(
-    new URL("../../bindings/tests/fixtures/rgb-spends.json", import.meta.url),
+    new URL(
+      "../../../bindings/tests/fixtures/rgb-spends.json",
+      import.meta.url,
+    ),
     "utf8",
   ),
 );

@@ -1,8 +1,8 @@
 # TypeScript examples
 
 Two folders, the same examples in every language
-([Rust](../../examples/README.md), [Python](../../bindings/python/examples/README.md), [TypeScript](README.md),
-[React Native](../../packages/react-native/examples/README.md)):
+([Rust](../../../examples/README.md), [Python](../../../bindings/python/examples/README.md), [TypeScript](README.md),
+[React Native](../../react-native/examples/README.md)):
 
 - **`simple/`** uses the high-level `createKaleidoSwap` surface: you name what you pay
   and what you receive, and the SDK prices the route, checks the maker's
@@ -12,7 +12,7 @@ Two folders, the same examples in every language
   steps yourself, or for a route `simple/` does not serve yet.
 
 ```sh
-cd typescript-sdk
+cd packages/typescript
 npm install && npm run build   # builds the dist/ the examples import
 cd examples && npm install     # links kaleidoswap to the build above
 node advanced/pairs.ts
@@ -113,12 +113,12 @@ encode addresses identically, so a mismatch raises no error.
 ## The L-USDT claim's two files
 
 `lusdt_reverse.ts` hands the claim to your Liquid wallet to fund, in two files. Their
-format is in [the Rust examples' README](../../examples/README.md#the-l-usdt-claims-two-files).
+format is in [the Rust examples' README](../../../examples/README.md#the-l-usdt-claims-two-files).
 
 ## USDT-RGB and rgb-lib
 
 `rgb_htlc` is the boundary between the SDK and an rgb-lib wallet, for a swap that
-goes over Lightning: see [the RGB swap guide](../../docs/rgb-swaps.md).
+goes over Lightning: see [the RGB swap guide](../../../docs/rgb-swaps.md).
 
 `rgb_onchain` leaves the signing to the wallet's rgb-lib. Use one with
 kaleidoswap/rgb-lib#18: earlier versions sign every input the wallet owns, so a

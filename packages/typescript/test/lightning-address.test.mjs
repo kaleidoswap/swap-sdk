@@ -6,7 +6,7 @@ import { init, resolveLightningAddress } from "../dist/index.node.js";
 await init();
 const fixture = JSON.parse(
   await readFile(
-    new URL("../../tests/fixtures/lnurl-v1/invoice.json", import.meta.url),
+    new URL("../../../tests/fixtures/lnurl-v1/invoice.json", import.meta.url),
   ),
 );
 

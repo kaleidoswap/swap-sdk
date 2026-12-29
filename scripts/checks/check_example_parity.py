@@ -13,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 LANGUAGES = {
     "Rust": ("examples", ".rs"),
     "Python": ("bindings/python/examples", ".py"),
-    "TypeScript": ("typescript-sdk/examples", ".ts"),
+    "TypeScript": ("packages/typescript/examples", ".ts"),
     "React Native": ("packages/react-native/examples", ".ts"),
 }
 EXPECTED = {

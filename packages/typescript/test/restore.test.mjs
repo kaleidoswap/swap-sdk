@@ -11,7 +11,7 @@ const readFixture = async (name) =>
   JSON.parse(
     await readFile(
       new URL(
-        `../../tests/fixtures/${name}/wire-contract.json`,
+        `../../../tests/fixtures/${name}/wire-contract.json`,
         import.meta.url,
       ),
       "utf8",

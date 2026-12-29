@@ -23,7 +23,7 @@ ACTIONS_DIR = ROOT / ".github/actions"
 # Both npm packages publish under one OIDC grant, and that grant is justified
 # only by provenance — so every manifest it publishes must claim it.
 NPM_MANIFESTS = (
-    "typescript-sdk/package.json",
+    "packages/typescript/package.json",
     "packages/react-native/package.json",
 )
 
@@ -126,7 +126,7 @@ def require_npm_consumer_tooling(job: str, name: str) -> None:
     if smoke is None:
         raise ValueError(f"{name} must run the npm consumer smoke")
     if not any(
-        "working-directory: typescript-sdk" in step
+        "working-directory: packages/typescript" in step
         and "npm ci --ignore-scripts --no-audit --no-fund" in step
         for step in steps[:smoke]
     ):

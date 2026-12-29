@@ -734,15 +734,15 @@ const { publicKey, secretKey } = master.deriveSwapKey(0n);
 `SwapClient`, `SwapWsApi` and `SwapWsUpdates`, and `TxParams` /
 `LiquidPsetParams` take `makerBaseUrl` and `makerTimeoutSecs` in place of
 `boltzBaseUrl` and `boltzTimeoutSecs`. The old names are gone rather than
-deprecated — see [`VERSIONING.md`](../VERSIONING.md). Passing the old field
+deprecated — see [`VERSIONING.md`](../../VERSIONING.md). Passing the old field
 name fails naming both spellings.
 
 The client speaks the Boltz protocol and can be pointed at Boltz's own API;
 that provenance is recorded in the
-[root README](../README.md#the-swap-engine-boltz-protocol) and the LICENSE,
+[root README](../../README.md#the-swap-engine-boltz-protocol) and the LICENSE,
 which is where it belongs rather than in a symbol an integrator types.
 
-See the [maker/upstream support matrix](../docs/compatibility.md) for the
+See the [maker/upstream support matrix](../../docs/compatibility.md) for the
 deliberately retained Rust-only raw routes and the existing native submarine
 co-sign helper. `constructCooperativeClaim` is a chain-claim constructor; it does
 not expose submarine co-signing. Maker-mediated raw broadcast and Boltz-shaped
@@ -861,8 +861,8 @@ before it. Insufficient HTLC sats produce `rgb_fee_input_required`; prepare with
 caller inputs instead.
 
 See [the wallet adapter example](examples/advanced/rgb_htlc.ts) and
-[the RGB swap guide](../docs/rgb-swaps.md). The adapter is a coordination example;
-the [native regtest example](../regtest/rgb/README.md) records actual RGB wallet validation.
+[the RGB swap guide](../../docs/rgb-swaps.md). The adapter is a coordination example;
+the [native regtest example](../../regtest/rgb/README.md) records actual RGB wallet validation.
 
 Submarine BTC collateral is capped at 1000 sats by default, independently of
 `maxFee`/`max_fee`. The maker receives all of it on a successful claim. Choose
@@ -1037,7 +1037,7 @@ timeout height is a Rust `u64` and therefore `bigint`.
 From the repository root, run `make generate-swap-types` after editing a Rust DTO.
 `make check-swap-types` regenerates the declarations with pinned `ts-rs` and
 rejects differences. Package CI runs this check and
-`node typescript-sdk/scripts/check-swap-schema.mjs` against the committed
+`node packages/typescript/scripts/check-swap-schema.mjs` against the committed
 `tests/fixtures/maker-swap-schema.json` snapshot. The checker validates routes, supported fields,
 required fields, references, integer representations and restore discriminators. Its explicit exceptions
 cover upstream Boltz extensions and maker routes this SDK does not expose, such
@@ -1048,7 +1048,7 @@ Maintainers with access to the maker source can refresh or check the snapshot:
 ```bash
 uv run scripts/checks/update_maker_swap_schema.py --check
 uv run scripts/checks/update_maker_swap_schema.py --revision main
-node typescript-sdk/scripts/check-swap-schema.mjs
+node packages/typescript/scripts/check-swap-schema.mjs
 ```
 
 Review snapshot changes together with the Rust DTOs and any compatibility
@@ -1141,7 +1141,7 @@ checks:
 
 ```sh
 make wasm-pack-build
-cd typescript-sdk
+cd packages/typescript
 npm ci
 npm run typecheck
 npm run lint

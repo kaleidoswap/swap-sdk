@@ -9,7 +9,7 @@ import { init, IntentsCorridor, SwapClient } from "../dist/index.node.js";
 await init();
 const card = JSON.parse(
   await readFile(
-    new URL("../../tests/fixtures/corridor-v1/card.json", import.meta.url),
+    new URL("../../../tests/fixtures/corridor-v1/card.json", import.meta.url),
   ),
 );
 

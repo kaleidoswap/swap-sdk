@@ -184,7 +184,7 @@ test("rgb-lib messages must be JSON text", async () => {
 const CAPTURE = JSON.parse(
   readFileSync(
     new URL(
-      "../../tests/fixtures/rgb-onchain-v1/wire-capture.json",
+      "../../../tests/fixtures/rgb-onchain-v1/wire-capture.json",
       import.meta.url,
     ),
     "utf8",

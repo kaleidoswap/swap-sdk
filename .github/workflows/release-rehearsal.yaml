@@ -22,7 +22,7 @@ on:
       - "scripts/release/release_notes.py"
       - "scripts/release/validate_release_ref.py"
       - "scripts/release/verify_release_bundle.py"
-      - "typescript-sdk/**"
+      - "packages/typescript/**"
   workflow_dispatch:
     inputs:
       failure_case:

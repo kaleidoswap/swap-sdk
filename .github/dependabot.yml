@@ -37,7 +37,7 @@ updates:
 
   - package-ecosystem: npm
     directories:
-      - /typescript-sdk
+      - /packages/typescript
       - /packages/react-native
     schedule:
       interval: weekly

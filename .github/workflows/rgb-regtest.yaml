@@ -50,7 +50,7 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           cache: npm
-          cache-dependency-path: typescript-sdk/package-lock.json
+          cache-dependency-path: packages/typescript/package-lock.json
           node-version: ${{ env.NODE_VERSION }}
       - name: Set up pinned Rust
         run: |
@@ -70,9 +70,9 @@ jobs:
         run: docker build -f e2e/Dockerfile.ldk-server -t "${RGB_LDK_IMAGE}" .
       - name: Build the TypeScript package
         run: |
-          npm --prefix typescript-sdk ci --ignore-scripts --no-audit --no-fund
+          npm --prefix packages/typescript ci --ignore-scripts --no-audit --no-fund
           make wasm-pack-build
-          npm --prefix typescript-sdk run build
+          npm --prefix packages/typescript run build
       - name: Build the rgb-lib wallet bridge
         run: cargo "+${NATIVE_RUST_VERSION}" build --manifest-path regtest/rgb/Cargo.toml --locked
       - name: Start the regtest stack
