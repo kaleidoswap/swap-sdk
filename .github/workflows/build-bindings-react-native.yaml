@@ -9,7 +9,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/actions/react-native-build/**"
-      - ".github/workflows/build-bindings-react-native.yml"
+      - ".github/workflows/build-bindings-react-native.yaml"
   pull_request:
     paths:
       - "src/**"
@@ -18,7 +18,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/actions/react-native-build/**"
-      - ".github/workflows/build-bindings-react-native.yml"
+      - ".github/workflows/build-bindings-react-native.yaml"
   workflow_dispatch:
 
 name: build react native bindings
