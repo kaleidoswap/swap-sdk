@@ -3,7 +3,7 @@
 
 A route shown in one language and missing from another reads as a missing
 feature. Each language keeps `simple/` and `advanced/` folders with one file
-per example; support files and the manual probes below are not examples.
+per example; support files named `common` are not examples.
 """
 
 import pathlib
@@ -30,14 +30,9 @@ EXPECTED = {
         "rgb_onchain",
     },
 }
-# Helpers, and probes of the maker or the SDK that only Rust has.
-NOT_EXAMPLES = {
-    "common",
-    "kaleido",
-    "signet_smoke",
-    "kaleido_attribution_probe",
-    "multiout_battletest",
-}
+# Helpers shared by a language's examples. Rust's manual probes are in
+# `examples/probes/`, outside the folders compared here.
+NOT_EXAMPLES = {"common"}
 
 
 def main() -> int:

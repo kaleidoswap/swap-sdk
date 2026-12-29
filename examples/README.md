@@ -162,8 +162,8 @@ units, not the pair card's display units.
 
 ## Probes
 
-These check the maker or the SDK by hand. They are not examples, and only Rust
-has them:
+`probes/` holds programs that check the maker or the SDK by hand. They are not
+examples, and only Rust has them:
 
 | `cargo run --example`       | What it does                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------- |

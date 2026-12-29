@@ -101,15 +101,15 @@ path = "examples/advanced/rgb_onchain.rs"
 
 [[example]]
 name = "signet_smoke"
-path = "examples/advanced/signet_smoke.rs"
+path = "examples/probes/signet_smoke.rs"
 
 [[example]]
 name = "kaleido_attribution_probe"
-path = "examples/advanced/kaleido_attribution_probe.rs"
+path = "examples/probes/kaleido_attribution_probe.rs"
 
 [[example]]
 name = "multiout_battletest"
-path = "examples/advanced/multiout_battletest.rs"
+path = "examples/probes/multiout_battletest.rs"
 
 [workspace]
 members = [

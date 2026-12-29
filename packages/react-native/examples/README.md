@@ -16,7 +16,7 @@ scripts: what the others read from the environment, these take as arguments.
 
 | Example               | What it does                                                             | Needs                                                |
 | --------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `simple/kaleido.ts`   | Builds the one `KaleidoSwap` the app shares. Call it once, at app scope. | a store directory, a swap mnemonic                   |
+| `simple/common.ts`    | Builds the one `KaleidoSwap` the app shares. Call it once, at app scope. | a store directory, a swap mnemonic                   |
 | `simple/resume.ts`    | Moves every stored swap one step, then follows the ones still in flight. | the `KaleidoSwap`                                    |
 | `simple/submarine.ts` | On-chain BTC → a Lightning invoice; refunds on its own if it unwinds.    | the `KaleidoSwap`, an invoice, a refund address      |
 | `simple/reverse.ts`   | A Lightning payment → L-BTC on Liquid.                                   | the `KaleidoSwap`, a Liquid address, 50k signet sats |
@@ -25,7 +25,7 @@ Build the instance once, call `resume` from a startup hook, and call the swaps
 from a screen.
 
 ```ts
-import { openKaleidoSwap } from "./examples/simple/kaleido";
+import { openKaleidoSwap } from "./examples/simple/common";
 import { resume } from "./examples/simple/resume";
 import { reverse } from "./examples/simple/reverse";
 
