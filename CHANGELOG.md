@@ -19,7 +19,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - `bindings-wasm` is split into the modules the `bindings` crate uses
-  (`boltz`, `corridor`, `atomic`, `lnurl`, `network`, `swap`, `util`,
+  (`boltz`, `corridor`, `rgb_onchain`, `lnurl`, `network`, `swap`, `util`,
   `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
   generated JavaScript and TypeScript API is unchanged.
 - Every binding creates swaps through those shared Rust methods instead of its
@@ -27,6 +27,23 @@ All notable changes to this project will be documented in this file.
   reverse swap that sets both `invoiceAmount` and `onchainAmount`, or neither
   and no `invoice`, before contacting the maker. Python and React Native make
   that check before fetching the pair card rather than after.
+- The on-chain BTC <-> USDT-RGB swaps are named `rgb_onchain` instead of
+  `atomic`, in every language: every swap in this SDK is atomic, so the old name
+  did not say which kind these are. Rust: `kaleidoswap::rgb::onchain`, beside the
+  RGB HTLC swaps in `kaleidoswap::rgb::htlc` (whose old paths in `swaps::rgb` are
+  unchanged). TypeScript: `RgbOnchainSwaps`, `RGB_ONCHAIN_BTC_TO_USDT_RGB` and
+  `RgbOnchain*` types. Python and React Native: `SwapClient.rgb_onchain_pairs`,
+  `rgb_onchain_quote`, `rgb_onchain_request`, `rgb_onchain_complete` and
+  `rgb_onchain_swap`, with `RgbOnchain*` types. The maker's routes, pair ids and
+  JSON are the same. Refusal messages now say "on-chain RGB" where they said
+  "atomic"; match on the error code, not the text.
+
+### Deprecated
+
+- Every `atomic` name above: `kaleidoswap::atomic`, `BoltzApiClientV2::atomic_*`,
+  `AtomicSwaps`, `ATOMIC_*`, `Atomic*`, and the `atomic*` methods of `SwapClient`
+  (`get_atomic_pairs` and `get_atomic_swap` in Python). They still work and
+  forward to the new ones. Python raises a `DeprecationWarning`.
 
 ## [0.20.0] - 2026-12-29
 

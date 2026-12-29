@@ -3,7 +3,7 @@
 //
 // Async reqwest + serde DTOs. The create, status and restore DTOs are typed from
 // their Rust definitions (`swap_types.ts`); the rest cross as untyped objects.
-// The corridor and atomic methods of the client live in their own modules.
+// The corridor and on-chain RGB methods of the client live in their own modules.
 // ============================================================================
 
 use crate::convert::*;

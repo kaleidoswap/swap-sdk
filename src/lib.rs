@@ -44,5 +44,6 @@ pub use swaps::{
         decode_swap_output, LiquidAssetContext, LiquidFeeOutputClaim, LiquidSwapScript,
         LiquidSwapTx,
     },
+    rgb,
 };
 pub use util::fees;

@@ -1,19 +1,19 @@
-//! The atomic client against a real maker's wire bodies
-//! (`fixtures/atomic-v1`), replayed byte for byte.
+//! The on-chain RGB client against a real maker's wire bodies
+//! (`fixtures/rgb-onchain-v1`), replayed byte for byte.
 #![cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 
 use std::io::{Read, Write};
 use std::thread::JoinHandle;
 
-use kaleidoswap::atomic::{
-    AtomicAmountDirection, AtomicOutpoint, AtomicQuote, AtomicQuoteExpectations,
-    AtomicQuoteRequest, AtomicSwapState, AtomicSwapStatus,
-};
 use kaleidoswap::boltz::BoltzApiClientV2;
 use kaleidoswap::error::Error;
+use kaleidoswap::rgb::onchain::{
+    RgbOnchainAmountDirection, RgbOnchainOutpoint, RgbOnchainQuote, RgbOnchainQuoteExpectations,
+    RgbOnchainQuoteRequest, RgbOnchainSwapState, RgbOnchainSwapStatus,
+};
 use serde_json::Value;
 
-const CAPTURE: &str = include_str!("fixtures/atomic-v1/wire-capture.json");
+const CAPTURE: &str = include_str!("fixtures/rgb-onchain-v1/wire-capture.json");
 const PAIRS: [&str; 2] = ["BTC@L1/USDT-RGB@L1", "USDT-RGB@L1/BTC@L1"];
 
 fn capture(pair: &str) -> Value {
@@ -80,20 +80,20 @@ fn replay(answers: Vec<String>) -> (String, JoinHandle<Vec<(String, String)>>) {
     (base_url, handle)
 }
 
-fn ask(capture: &Value) -> AtomicQuoteRequest {
+fn ask(capture: &Value) -> RgbOnchainQuoteRequest {
     let sent = json(capture, "quoteSent");
     assert_eq!(sent["direction"], "from");
-    AtomicQuoteRequest {
+    RgbOnchainQuoteRequest {
         pair: sent["pair"].as_str().unwrap().to_owned(),
         amount: sent["amount"].as_u64().unwrap(),
-        direction: AtomicAmountDirection::From,
+        direction: RgbOnchainAmountDirection::From,
     }
 }
 
 /// What a regtest wallet holding the captured asset would expect.
-fn expect(capture: &Value) -> AtomicQuoteExpectations {
+fn expect(capture: &Value) -> RgbOnchainQuoteExpectations {
     let quote = json(capture, "quote");
-    AtomicQuoteExpectations {
+    RgbOnchainQuoteExpectations {
         asset_id: quote["assetId"].as_str().unwrap().to_owned(),
         bitcoin_network: "Regtest".to_owned(),
         proxy_url: Some(quote["offer"]["proxy_url"].as_str().unwrap().to_owned()),
@@ -108,12 +108,12 @@ fn expect(capture: &Value) -> AtomicQuoteExpectations {
 }
 
 /// The outpoints of an rgb-lib input list.
-fn outpoints(inputs: &Value) -> Vec<AtomicOutpoint> {
+fn outpoints(inputs: &Value) -> Vec<RgbOnchainOutpoint> {
     inputs
         .as_array()
         .unwrap()
         .iter()
-        .map(|input| AtomicOutpoint {
+        .map(|input| RgbOnchainOutpoint {
             txid: input["outpoint"]["txid"].as_str().unwrap().to_owned(),
             vout: input["outpoint"]["vout"].as_u64().unwrap() as u32,
         })
@@ -121,9 +121,9 @@ fn outpoints(inputs: &Value) -> Vec<AtomicOutpoint> {
 }
 
 /// The taker's wallet: the request's own inputs and a coin it did not spend.
-fn wallet(request: &Value) -> Vec<AtomicOutpoint> {
+fn wallet(request: &Value) -> Vec<RgbOnchainOutpoint> {
     let mut coins = outpoints(&request["taker_inputs"]);
-    coins.push(AtomicOutpoint {
+    coins.push(RgbOnchainOutpoint {
         txid: "ee".repeat(32),
         vout: 7,
     });
@@ -147,14 +147,14 @@ async fn a_real_atomic_swap_replays_through_the_client() {
         let client = BoltzApiClientV2::new(base_url, None).unwrap();
 
         let quote = client
-            .atomic_quote(&ask(&capture), &expect(&capture), now(&capture))
+            .rgb_onchain_quote(&ask(&capture), &expect(&capture), now(&capture))
             .await
             .unwrap_or_else(|e| panic!("{pair}: the real quote is refused: {e:?}"));
         assert_eq!(quote.offer, json(&capture, "quote")["offer"]);
 
         let request = json(&capture, "requestSent")["request"].clone();
         let proposed = client
-            .atomic_request(&quote.id, &request, &wallet(&request))
+            .rgb_onchain_request(&quote.id, &request, &wallet(&request))
             .await
             .unwrap_or_else(|e| panic!("{pair}: the real proposal is refused: {e:?}"));
         assert_eq!(proposed.status, "transaction.proposed");
@@ -179,12 +179,12 @@ async fn a_real_atomic_swap_replays_through_the_client() {
 
         let completion = json(&capture, "completeSent")["completion"].clone();
         let done = client
-            .atomic_complete(&quote.id, &completion)
+            .rgb_onchain_complete(&quote.id, &completion)
             .await
             .unwrap_or_else(|e| panic!("{pair}: the real completion is refused: {e:?}"));
 
-        let status = client.atomic_swap(&quote.id).await.unwrap();
-        assert_eq!(status.status, AtomicSwapState::Claimed, "{pair}");
+        let status = client.rgb_onchain_swap(&quote.id).await.unwrap();
+        assert_eq!(status.status, RgbOnchainSwapState::Claimed, "{pair}");
         assert!(status.status.is_settled());
         assert_eq!(status.txid.as_deref(), Some(done.txid.as_str()));
 
@@ -243,13 +243,13 @@ fn a_real_quote_whose_offer_is_changed_is_refused() {
     ];
     for pair in PAIRS {
         let capture = capture(pair);
-        let real: AtomicQuote = serde_json::from_value(json(&capture, "quote")).unwrap();
+        let real: RgbOnchainQuote = serde_json::from_value(json(&capture, "quote")).unwrap();
         real.verify(&ask(&capture), &expect(&capture), now(&capture))
             .unwrap();
         for (what, change) in tamper {
             let mut quote = json(&capture, "quote");
             change(&mut quote);
-            let quote: AtomicQuote = serde_json::from_value(quote).unwrap();
+            let quote: RgbOnchainQuote = serde_json::from_value(quote).unwrap();
             let result = quote.verify(&ask(&capture), &expect(&capture), now(&capture));
             assert!(
                 matches!(result, Err(Error::Protocol(_))),
@@ -271,7 +271,7 @@ async fn a_real_proposal_for_another_request_is_refused() {
         let id = json(&capture, "quote")["id"].as_str().unwrap().to_owned();
         let request = json(&capture, "requestSent")["request"].clone();
         let result = client
-            .atomic_request(&id, &request, &wallet(&request))
+            .rgb_onchain_request(&id, &request, &wallet(&request))
             .await;
         assert!(
             matches!(result, Err(Error::Protocol(_))),
@@ -283,7 +283,7 @@ async fn a_real_proposal_for_another_request_is_refused() {
 #[test]
 fn the_real_status_parses() {
     for pair in PAIRS {
-        let status: AtomicSwapStatus =
+        let status: RgbOnchainSwapStatus =
             serde_json::from_value(json(&capture(pair), "status")).unwrap();
         assert_eq!(status.pair, pair);
         assert_eq!(status.state, "settled");
@@ -306,7 +306,7 @@ async fn a_real_proposal_spending_another_of_the_takers_coins_is_refused() {
         let client = BoltzApiClientV2::new(base_url, None).unwrap();
         let id = json(&capture, "quote")["id"].as_str().unwrap().to_owned();
         let error = client
-            .atomic_request(&id, &request, &taker)
+            .rgb_onchain_request(&id, &request, &taker)
             .await
             .expect_err("the proposal must be refused");
         assert!(

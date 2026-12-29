@@ -63,6 +63,7 @@ ALIASES = {
     # UniFFI expresses that through construct_claim's chain_claim option.
     # submarine_cooperative_claim instead co-signs the server's submarine claim.
     ("SwapScript", "construct_cooperative_claim"): "construct_claim",
+    # Deprecated names of rgb_onchain_pairs and rgb_onchain_swap.
     ("BoltzClient", "atomic_pairs"): "get_atomic_pairs",
     ("BoltzClient", "atomic_swap"): "get_atomic_swap",
 }

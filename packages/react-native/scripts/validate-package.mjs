@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { isAliased } from "./alias-renamed-types.mjs";
 import { assertGlueLoadsCrate } from "./check-generated-module.mjs";
 import { isGuarded } from "./guard-kaleido-maker.mjs";
 import { ARCHIVES, sha256, validateManifest } from "./native-artifacts.mjs";
@@ -42,9 +43,15 @@ try {
 // `ubrn:fixup` adds the in-app refusal to `kaleidoMaker`. A module generated
 // without it (by running `ubrn` directly, say) would ship the secret-key
 // constructor unguarded.
-if (!isGuarded(await readFile("src/generated/kaleidoswap.ts", "utf8"))) {
+const generated = await readFile("src/generated/kaleidoswap.ts", "utf8");
+if (!isGuarded(generated)) {
   throw new Error(
     "refusing to pack a module whose kaleidoMaker is unguarded; run npm run ubrn:fixup",
+  );
+}
+if (!isAliased(generated)) {
+  throw new Error(
+    "refusing to pack a module without the deprecated type names; run npm run ubrn:fixup",
   );
 }
 

@@ -27,3 +27,14 @@ from ._redact import redact_secret_fields as _redact_secret_fields
 # Whichever glue loaded, its records print `swap_auth` and `blinding_key`
 # verbatim; the Rust `Debug` impls do not, and neither may `str()` here.
 _redact_secret_fields(_glue)
+
+from ._deprecated import (  # noqa: E402
+    deprecate_renamed_methods as _deprecate_renamed_methods,
+    renamed_type as _renamed_type,
+)
+
+_deprecate_renamed_methods(_glue.SwapClient)
+
+
+def __getattr__(name):
+    return _renamed_type(_glue, name)

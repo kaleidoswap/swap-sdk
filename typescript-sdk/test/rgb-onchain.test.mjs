@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import test from "node:test";
 import {
-  ATOMIC_BTC_TO_USDT_RGB,
-  AtomicSwaps,
+  RGB_ONCHAIN_BTC_TO_USDT_RGB,
+  RgbOnchainSwaps,
   init,
   SwapClient,
 } from "../dist/index.node.js";
@@ -59,7 +59,7 @@ function hasCode(code, message) {
   };
 }
 
-test("an atomic swap runs quote, request, complete and track, with rgb-lib JSON intact", async () => {
+test("an on-chain RGB swap runs quote, request, complete and track, with rgb-lib JSON intact", async () => {
   const maker = await mockMaker([
     [201, QUOTE_BODY],
     [
@@ -74,9 +74,9 @@ test("an atomic swap runs quote, request, complete and track, with rgb-lib JSON 
     [200, statusBody("transaction.claimed")],
   ]);
   try {
-    const atomic = new AtomicSwaps(new SwapClient(maker.url));
-    const quote = await atomic.quote(
-      { pair: ATOMIC_BTC_TO_USDT_RGB, amount: 100_000n },
+    const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
+    const quote = await onchain.quote(
+      { pair: RGB_ONCHAIN_BTC_TO_USDT_RGB, amount: 100_000n },
       { ...EXPECT, maxNetworkFeeSat: 1_200n },
       NOW,
     );
@@ -89,18 +89,18 @@ test("an atomic swap runs quote, request, complete and track, with rgb-lib JSON 
       direction: "from",
     });
 
-    const proposed = await atomic.request(quote.id, REQUEST_JSON, []);
+    const proposed = await onchain.request(quote.id, REQUEST_JSON, []);
     // The 64-bit blinding reaches the maker and comes back digit for digit.
     assert.ok(maker.seen[1].body.includes(`"taker_rgb_blinding":${BLINDING}`));
     assert.ok(proposed.proposal.includes(`"taker_rgb_blinding":${BLINDING}`));
     assert.equal(maker.seen[1].url, "/v2/swap/atomic/01JATOMICSWAP/request");
 
-    const done = await atomic.complete(quote.id, COMPLETION_JSON);
+    const done = await onchain.complete(quote.id, COMPLETION_JSON);
     assert.equal(done.txid, TXID);
     assert.equal(maker.seen[2].url, "/v2/swap/atomic/01JATOMICSWAP/complete");
 
     const seenStates = [];
-    const final = await atomic.track(quote.id, {
+    const final = await onchain.track(quote.id, {
       intervalMs: 1,
       onStatus: (s) => seenStates.push(s.status),
     });
@@ -118,10 +118,10 @@ test("a quote whose offer differs from it never reaches the caller", async () =>
   const tampered = QUOTE_BODY.replace('"amount":95000000', '"amount":1');
   const maker = await mockMaker([[201, tampered]]);
   try {
-    const atomic = new AtomicSwaps(new SwapClient(maker.url));
+    const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
     await assert.rejects(
-      atomic.quote(
-        { pair: ATOMIC_BTC_TO_USDT_RGB, amount: 100_000n },
+      onchain.quote(
+        { pair: RGB_ONCHAIN_BTC_TO_USDT_RGB, amount: 100_000n },
         EXPECT,
         NOW,
       ),
@@ -138,14 +138,14 @@ test("a quote for another asset or past its deadline is refused", async () => {
     [201, QUOTE_BODY],
   ]);
   try {
-    const atomic = new AtomicSwaps(new SwapClient(maker.url));
-    const request = { pair: ATOMIC_BTC_TO_USDT_RGB, amount: 100_000n };
+    const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
+    const request = { pair: RGB_ONCHAIN_BTC_TO_USDT_RGB, amount: 100_000n };
     await assert.rejects(
-      atomic.quote(request, { ...EXPECT, assetId: "rgb:other" }, NOW),
+      onchain.quote(request, { ...EXPECT, assetId: "rgb:other" }, NOW),
       hasCode("Protocol", /is for asset/),
     );
     await assert.rejects(
-      atomic.quote(request, EXPECT, NOW + 60n),
+      onchain.quote(request, EXPECT, NOW + 60n),
       hasCode("Protocol", /expired/),
     );
   } finally {
@@ -162,9 +162,9 @@ test("a proposal for another request is refused", async () => {
     ],
   ]);
   try {
-    const atomic = new AtomicSwaps(new SwapClient(maker.url));
+    const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
     await assert.rejects(
-      atomic.request("01JATOMICSWAP", REQUEST_JSON, []),
+      onchain.request("01JATOMICSWAP", REQUEST_JSON, []),
       hasCode("Protocol", /not for the request that was sent/),
     );
   } finally {
@@ -173,18 +173,18 @@ test("a proposal for another request is refused", async () => {
 });
 
 test("rgb-lib messages must be JSON text", async () => {
-  const atomic = new AtomicSwaps(new SwapClient("http://127.0.0.1:1/v2"));
+  const onchain = new RgbOnchainSwaps(new SwapClient("http://127.0.0.1:1/v2"));
   await assert.rejects(
-    atomic.request("01JATOMICSWAP", "{not json", []),
+    onchain.request("01JATOMICSWAP", "{not json", []),
     hasCode("InvalidArgument", /requestJson/),
   );
 });
 
-// A real maker's bodies (`tests/fixtures/atomic-v1`), replayed byte for byte.
+// A real maker's bodies (`tests/fixtures/rgb-onchain-v1`), replayed byte for byte.
 const CAPTURE = JSON.parse(
   readFileSync(
     new URL(
-      "../../tests/fixtures/atomic-v1/wire-capture.json",
+      "../../tests/fixtures/rgb-onchain-v1/wire-capture.json",
       import.meta.url,
     ),
     "utf8",
@@ -192,7 +192,7 @@ const CAPTURE = JSON.parse(
 ).swaps;
 
 for (const [pair, capture] of Object.entries(CAPTURE)) {
-  test(`a real ${pair} swap replays through AtomicSwaps with every digit intact`, async () => {
+  test(`a real ${pair} swap replays through RgbOnchainSwaps with every digit intact`, async () => {
     const maker = await mockMaker(
       ["quote", "request", "complete", "status"].map((name) => [
         200,
@@ -200,8 +200,8 @@ for (const [pair, capture] of Object.entries(CAPTURE)) {
       ]),
     );
     try {
-      const atomic = new AtomicSwaps(new SwapClient(maker.url));
-      const quote = await atomic.quote(
+      const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
+      const quote = await onchain.quote(
         { pair, amount: BigInt(JSON.parse(capture.quoteSent).amount) },
         {
           assetId: JSON.parse(capture.quote).assetId,
@@ -224,7 +224,7 @@ for (const [pair, capture] of Object.entries(CAPTURE)) {
         ...JSON.parse(request).taker_inputs.map(({ outpoint }) => outpoint),
         { txid: "ee".repeat(32), vout: 7 },
       ];
-      const proposed = await atomic.request(quote.id, request, wallet);
+      const proposed = await onchain.request(quote.id, request, wallet);
       // The maker's coins, for a wallet on an unpatched rgb-lib to check.
       const makers = JSON.parse(proposed.proposal).maker_inputs;
       assert.ok(makers.length > 0);
@@ -235,8 +235,8 @@ for (const [pair, capture] of Object.entries(CAPTURE)) {
           vout: outpoint.vout,
         })),
       );
-      const done = await atomic.complete(quote.id, completion);
-      const status = await atomic.status(quote.id);
+      const done = await onchain.complete(quote.id, completion);
+      const status = await onchain.status(quote.id);
 
       assert.equal(status.status, "transaction.claimed");
       assert.equal(status.txid, done.txid);
@@ -284,21 +284,21 @@ test("a proposal listing any of the taker's coins as the maker's is refused", as
     ],
   ]);
   try {
-    const atomic = new AtomicSwaps(new SwapClient(maker.url));
+    const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
     await assert.rejects(
-      atomic.request("01JATOMICSWAP", request, [spent, other]),
+      onchain.request("01JATOMICSWAP", request, [spent, other]),
       hasCode("Protocol", /taker's own coin d+:5/),
     );
     // Without the whole wallet the SDK cannot tell; it refuses a list that
     // lacks the request's own inputs before posting anything.
     for (const wallet of [[], [other]]) {
       await assert.rejects(
-        atomic.request("01JATOMICSWAP", request, wallet),
+        onchain.request("01JATOMICSWAP", request, wallet),
         hasCode("InvalidArgument", /list_unspents/),
       );
     }
     await assert.rejects(
-      atomic.request("01JATOMICSWAP", request, undefined),
+      onchain.request("01JATOMICSWAP", request, undefined),
       hasCode("InvalidArgument", /walletOutpoints/),
     );
     assert.equal(
@@ -314,10 +314,10 @@ test("a proposal listing any of the taker's coins as the maker's is refused", as
 test("an offer whose RGB output exceeds maxRgbOutputSat is refused", async () => {
   const maker = await mockMaker([[201, QUOTE_BODY]]);
   try {
-    const atomic = new AtomicSwaps(new SwapClient(maker.url));
+    const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
     await assert.rejects(
-      atomic.quote(
-        { pair: ATOMIC_BTC_TO_USDT_RGB, amount: 100_000n },
+      onchain.quote(
+        { pair: RGB_ONCHAIN_BTC_TO_USDT_RGB, amount: 100_000n },
         { ...EXPECT, maxRgbOutputSat: 999n },
         NOW,
       ),
@@ -347,12 +347,23 @@ test("a taker's coin respelled in uppercase hex is still refused", async () => {
     ],
   ]);
   try {
-    const atomic = new AtomicSwaps(new SwapClient(maker.url));
+    const onchain = new RgbOnchainSwaps(new SwapClient(maker.url));
     await assert.rejects(
-      atomic.request("01JATOMICSWAP", request, [spent, other]),
+      onchain.request("01JATOMICSWAP", request, [spent, other]),
       hasCode("Protocol", /taker's own coin/),
     );
   } finally {
     maker.close();
+  }
+});
+
+test("the names before 0.21.0 are the same exports", async () => {
+  const sdk = await import("../dist/index.node.js");
+  assert.equal(sdk.AtomicSwaps, sdk.RgbOnchainSwaps);
+  assert.equal(sdk.ATOMIC_BTC_TO_USDT_RGB, sdk.RGB_ONCHAIN_BTC_TO_USDT_RGB);
+  assert.equal(sdk.ATOMIC_USDT_RGB_TO_BTC, sdk.RGB_ONCHAIN_USDT_RGB_TO_BTC);
+  assert.equal(sdk.ATOMIC_TERMINAL_STATES, sdk.RGB_ONCHAIN_TERMINAL_STATES);
+  for (const method of ["Pairs", "Quote", "Request", "Complete", "Swap"]) {
+    assert.equal(typeof SwapClient.prototype[`atomic${method}`], "function");
   }
 });

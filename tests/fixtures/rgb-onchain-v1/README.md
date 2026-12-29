@@ -1,6 +1,6 @@
-# Atomic BTC <-> USDT-RGB wire capture, version 1
+# On-chain BTC <-> USDT-RGB wire capture, version 1
 
-`wire-capture.json` holds every HTTP body of two real atomic swaps, one per
+`wire-capture.json` holds every HTTP body of two real swaps, one per
 pair, exactly as they crossed the wire: the taker's quote request, rgb-lib
 request and signed completion, and the maker's quote, proposal, broadcast and
 final status. Each body is stored as a JSON string so its numbers keep every
@@ -24,10 +24,10 @@ tests.
 ## Run the SDK check
 
 ```sh
-BITCOIND_SKIP_DOWNLOAD=1 ELEMENTSD_SKIP_DOWNLOAD=1 cargo test --test atomic_contract
+BITCOIND_SKIP_DOWNLOAD=1 ELEMENTSD_SKIP_DOWNLOAD=1 cargo test --test rgb_onchain_contract
 ```
 
-The TypeScript package replays the same file in `test/atomic.test.mjs`.
+The TypeScript package replays the same file in `test/rgb-onchain.test.mjs`.
 
 ## Recapture
 
