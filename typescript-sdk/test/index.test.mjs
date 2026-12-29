@@ -649,6 +649,36 @@ test("ARKD on a Boltz-shaped create is refused before any I/O, pointing at the c
   );
 });
 
+// The checks run in the Rust core, which names fields in snake_case; the
+// refusal has to name them as this package does.
+test("a reverse create with unusable amounts is refused before any I/O", async () => {
+  const client = new SwapClient("http://127.0.0.1:9/v2");
+  const request = {
+    from: "BTC",
+    to: "BTC",
+    preimageHash: "00".repeat(32),
+    claimPublicKey: PUBKEY,
+  };
+  await assertInvalidArgument(
+    () => client.createReverseSwap("signet", request),
+    /exactly one of invoiceAmount and onchainAmount/,
+  );
+  await assertInvalidArgument(
+    () =>
+      client.createReverseSwap("signet", {
+        ...request,
+        invoiceAmount: 12000n,
+        onchainAmount: 11000n,
+      }),
+    /exactly one of invoiceAmount and onchainAmount/,
+  );
+  await assertInvalidArgument(
+    () =>
+      client.createReverseSwap("signet", { ...request, onchainAmount: 11000n }),
+    /onchainAmount needs pairHash/,
+  );
+});
+
 test("newRfqId is 32 random bytes of hex, fresh each call", () => {
   const a = newRfqId();
   const b = newRfqId();

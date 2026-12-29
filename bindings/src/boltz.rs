@@ -12,9 +12,7 @@ use kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions
 use kaleidoswap::network::{Chain, Currency, Network};
 use kaleidoswap::swaps::boltz::*;
 use kaleidoswap::swaps::magic_routing::{self, MrhDestination};
-use kaleidoswap::swaps::{RgbLock, RgbLockConsignment};
-use kaleidoswap::util::secrets::Preimage;
-use kaleidoswap::LiquidAssetContext;
+use kaleidoswap::swaps::{CreatePins, RgbLock, RgbLockConsignment};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -181,77 +179,30 @@ impl SwapClient {
         &self,
         swap_request: CreateSubmarineRequest,
     ) -> Result<CreateSubmarineResponse, Error> {
-        let from_currency = swap_request
-            .from
-            .resolve_currency(swap_request.from_currency)?;
-        let to_currency = swap_request.to.resolve_currency(swap_request.to_currency)?;
-        let rgb_contract_id = rgb_contract_before_create(
-            from_currency,
-            to_currency,
-            false,
-            swap_request.rgb_contract_id.as_deref(),
-        )?;
-        // Resolve the complete card the caller previously fetched before any
-        // maker I/O. The opaque pairHash alone cannot recreate those terms.
-        let accepted_pair = self.inner.retained_submarine_pair(
-            &from_currency.to_string(),
-            &to_currency.to_string(),
-            swap_request.pair_hash.as_deref(),
-        )?;
-        // The local asset pin resolves before any I/O, so a missing one never creates a
-        // swap; the maker's pair card is then only cross-checked against it.
-        let expected_asset_context = match LiquidAssetContext::trusted_lusdt_for_swap(
-            swap_request.from,
-            swap_request.to,
-            from_currency,
-            to_currency,
-            swap_request.lusdt_asset_id.as_deref(),
-        )? {
-            Some(trusted) => {
-                let pair_card = self
-                    .inner
-                    .get_submarine_pair_asset_context(from_currency, to_currency)
-                    .await?;
-                Some(trusted.cross_check_pair_card(pair_card)?)
-            }
-            None => None,
+        let request = boltz::CreateSubmarineRequest {
+            from: swap_request
+                .from
+                .resolve_currency(swap_request.from_currency)?
+                .to_string(),
+            to: swap_request
+                .to
+                .resolve_currency(swap_request.to_currency)?
+                .to_string(),
+            invoice: swap_request.invoice,
+            refund_public_key: swap_request.refund_public_key,
+            pair_hash: swap_request.pair_hash,
+            referral_id: swap_request.referral_id,
+            webhook: None,
         };
-        let response = self
+        let pins = CreatePins {
+            lusdt_asset_id: swap_request.lusdt_asset_id,
+            rgb_contract_id: swap_request.rgb_contract_id,
+            rgb_max_htlc_sat: swap_request.rgb_max_htlc_sat,
+        };
+        Ok(self
             .inner
-            .post_swap_req(&boltz::CreateSubmarineRequest {
-                from: from_currency.to_string(),
-                to: to_currency.to_string(),
-                invoice: swap_request.invoice.clone(),
-                refund_public_key: swap_request.refund_public_key,
-                pair_hash: swap_request.pair_hash.clone(),
-                referral_id: swap_request.referral_id.clone(),
-                webhook: None,
-            })
-            .await?;
-        if let Some(contract_id) = rgb_contract_id {
-            let Chain::Bitcoin(chain) = swap_request.from else {
-                unreachable!("USDT-RGB resolves only on Bitcoin")
-            };
-            response.validate_rgb_with_max_htlc_sat(
-                &swap_request.invoice,
-                &swap_request.refund_public_key,
-                chain,
-                contract_id,
-                swap_request
-                    .rgb_max_htlc_sat
-                    .unwrap_or(kaleidoswap::swaps::rgb::DEFAULT_MAX_SUBMARINE_HTLC_SAT),
-            )?;
-        } else {
-            response.validate_with_currency_and_asset_context(
-                &swap_request.invoice,
-                &swap_request.refund_public_key,
-                swap_request.from,
-                Some(from_currency),
-                expected_asset_context,
-            )?;
-        }
-        response.validate_amounts(&swap_request.invoice, accepted_pair.as_ref())?;
-        Ok(response)
+            .create_submarine_swap(&request, swap_request.from, swap_request.to, &pins)
+            .await?)
     }
 
     #[uniffi::method]
@@ -259,96 +210,38 @@ impl SwapClient {
         &self,
         swap_request: CreateReverseRequest,
     ) -> Result<CreateReverseResponse, Error> {
-        let from_currency = swap_request
-            .from
-            .resolve_currency(swap_request.from_currency)?;
-        let to_currency = swap_request.to.resolve_currency(swap_request.to_currency)?;
-        let rgb_contract_id = rgb_contract_before_create(
-            from_currency,
-            to_currency,
-            true,
-            swap_request.rgb_contract_id.as_deref(),
-        )?;
-        // Resolve the complete card the caller previously fetched before any
-        // maker I/O. The opaque pairHash alone cannot recreate those terms.
-        let accepted_pair = self.inner.retained_reverse_pair(
-            &from_currency.to_string(),
-            &to_currency.to_string(),
-            swap_request.pair_hash.as_deref(),
-        )?;
-        // The local asset pin resolves before any I/O, so a missing one never creates a
-        // swap; the maker's pair card is then only cross-checked against it.
-        let expected_asset_context = match LiquidAssetContext::trusted_lusdt_for_swap(
-            swap_request.from,
-            swap_request.to,
-            from_currency,
-            to_currency,
-            swap_request.lusdt_asset_id.as_deref(),
-        )? {
-            Some(trusted) => {
-                let pair_card = self
-                    .inner
-                    .get_reverse_pair_asset_context(from_currency, to_currency)
-                    .await?;
-                Some(trusted.cross_check_pair_card(pair_card)?)
-            }
-            None => None,
-        };
-        if swap_request.invoice_amount.is_some() == swap_request.onchain_amount.is_some() {
-            return Err(Error::Generic(
-                "set exactly one of invoice_amount and onchain_amount".to_string(),
-            ));
-        }
-        if swap_request.onchain_amount.is_some() && swap_request.pair_hash.is_none() {
-            return Err(Error::Generic(
-                "onchain_amount needs pair_hash: the accepted card bounds the invoice".to_string(),
-            ));
-        }
         let request = boltz::CreateReverseRequest {
+            from: swap_request
+                .from
+                .resolve_currency(swap_request.from_currency)?
+                .to_string(),
+            to: swap_request
+                .to
+                .resolve_currency(swap_request.to_currency)?
+                .to_string(),
+            claim_public_key: swap_request.claim_public_key,
+            invoice: None,
             invoice_amount: swap_request.invoice_amount,
             onchain_amount: swap_request.onchain_amount,
-            invoice: None,
-            from: from_currency.to_string(),
-            to: to_currency.to_string(),
-            preimage_hash: Some(
-                swap_request
-                    .preimage_hash
-                    .parse::<sha256::Hash>()
-                    .map_err(|e| Error::Generic(e.to_string()))?,
-            ),
-            claim_public_key: swap_request.claim_public_key,
-            pair_hash: swap_request.pair_hash,
+            preimage_hash: Some(parse_preimage_hash(&swap_request.preimage_hash)?),
             description: swap_request.description,
             description_hash: swap_request.description_hash,
             address: swap_request.address,
             address_signature: swap_request.address_signature,
             referral_id: swap_request.referral_id,
             webhook: None,
-            claim_fee_output: None,
+            pair_hash: swap_request.pair_hash,
+            claim_fee_output: swap_request.claim_fee_output,
         };
-        let response = self.inner.post_reverse_req(request.clone()).await?;
-        if let Some(contract_id) = rgb_contract_id {
-            let Chain::Bitcoin(chain) = swap_request.to else {
-                unreachable!("USDT-RGB resolves only on Bitcoin")
-            };
-            response.validate_rgb(
-                &Preimage::from_sha256_str(&swap_request.preimage_hash)?,
-                &swap_request.claim_public_key,
-                chain,
-                contract_id,
-            )?;
-        } else {
-            response.validate_with_source_and_asset_context(
-                &Preimage::from_sha256_str(&swap_request.preimage_hash)?,
-                &swap_request.claim_public_key,
-                swap_request.from,
-                swap_request.to,
-                Some(to_currency),
-                expected_asset_context,
-            )?;
-        }
-        response.validate_amounts(&request, accepted_pair.as_ref())?;
-        Ok(response)
+        let pins = CreatePins {
+            lusdt_asset_id: swap_request.lusdt_asset_id,
+            rgb_contract_id: swap_request.rgb_contract_id,
+            ..CreatePins::default()
+        };
+        Ok(self
+            .inner
+            .create_reverse_swap(&request, swap_request.from, swap_request.to, &pins)
+            .await?)
     }
 
     #[uniffi::method]
@@ -356,56 +249,16 @@ impl SwapClient {
         &self,
         swap_request: CreateChainRequest,
     ) -> Result<CreateChainResponse, Error> {
-        let from_currency = swap_request
-            .from
-            .resolve_currency(swap_request.from_currency)?;
-        let to_currency = swap_request.to.resolve_currency(swap_request.to_currency)?;
-        if from_currency == Currency::UsdtRgb || to_currency == Currency::UsdtRgb {
-            return Err(Error::Generic(
-                "USDT-RGB chain swaps are unsupported".into(),
-            ));
-        }
-        // Resolve the complete card the caller previously fetched before any
-        // maker I/O. The opaque pairHash alone cannot recreate those terms.
-        let accepted_pair = self.inner.retained_chain_pair(
-            &from_currency.to_string(),
-            &to_currency.to_string(),
-            swap_request.pair_hash.as_deref(),
-        )?;
-        // The local asset pin resolves before any I/O, so a missing one never creates a
-        // swap; the maker's pair card is then only cross-checked against it.
-        let expected_asset_context = match LiquidAssetContext::trusted_lusdt_for_swap(
-            swap_request.from,
-            swap_request.to,
-            from_currency,
-            to_currency,
-            swap_request.lusdt_asset_id.as_deref(),
-        )? {
-            Some(trusted) => {
-                let pair_card = self
-                    .inner
-                    .get_chain_pair_asset_context(from_currency, to_currency)
-                    .await?;
-                Some(trusted.cross_check_pair_card(pair_card)?)
-            }
-            None => None,
-        };
-        let (from_asset_context, to_asset_context): (
-            Option<LiquidAssetContext>,
-            Option<LiquidAssetContext>,
-        ) = match (from_currency, to_currency) {
-            (Currency::LUsdt, _) => (expected_asset_context, None),
-            (_, Currency::LUsdt) => (None, expected_asset_context),
-            _ => (None, None),
-        };
-        let preimage_hash = swap_request
-            .preimage_hash
-            .parse::<sha256::Hash>()
-            .map_err(|e| Error::Generic(e.to_string()))?;
         let request = boltz::CreateChainRequest {
-            from: from_currency.to_string(),
-            to: to_currency.to_string(),
-            preimage_hash,
+            from: swap_request
+                .from
+                .resolve_currency(swap_request.from_currency)?
+                .to_string(),
+            to: swap_request
+                .to
+                .resolve_currency(swap_request.to_currency)?
+                .to_string(),
+            preimage_hash: parse_preimage_hash(&swap_request.preimage_hash)?,
             claim_public_key: Some(swap_request.claim_public_key),
             refund_public_key: Some(swap_request.refund_public_key),
             user_lock_amount: swap_request.user_lock_amount,
@@ -413,22 +266,16 @@ impl SwapClient {
             pair_hash: swap_request.pair_hash,
             referral_id: swap_request.referral_id,
             webhook: None,
-            claim_fee_output: None,
+            claim_fee_output: swap_request.claim_fee_output,
         };
-        let response = self.inner.post_chain_req(request.clone()).await?;
-        response.validate_with_currency_and_asset_context(
-            &swap_request.claim_public_key,
-            &swap_request.refund_public_key,
-            swap_request.from,
-            swap_request.to,
-            &preimage_hash,
-            Some(from_currency),
-            Some(to_currency),
-            from_asset_context,
-            to_asset_context,
-        )?;
-        response.validate_amounts(&request, accepted_pair.as_ref())?;
-        Ok(response)
+        let pins = CreatePins {
+            lusdt_asset_id: swap_request.lusdt_asset_id,
+            ..CreatePins::default()
+        };
+        Ok(self
+            .inner
+            .create_chain_swap(&request, swap_request.from, swap_request.to, &pins)
+            .await?)
     }
 
     #[uniffi::method]
@@ -869,6 +716,12 @@ pub struct CreateReverseRequest {
     /// Expected RGB contract, pinned locally and never sent to the maker.
     #[uniffi(default = None)]
     pub rgb_contract_id: Option<String>,
+    /// Ask the maker's Liquid lockup of a non-L-BTC asset (L-USDT) to also
+    /// pay L-BTC to the same HTLC, so the claim can pay its fee from it and
+    /// the claiming wallet needs no L-BTC. The response's `claim_fee_output`
+    /// says whether it does.
+    #[uniffi(default = None)]
+    pub claim_fee_output: Option<bool>,
 }
 
 #[uniffi::remote(Record)]
@@ -883,29 +736,8 @@ pub struct SwapTree {
     pub refund_leaf: Leaf,
 }
 
-fn rgb_contract_before_create(
-    from: Currency,
-    to: Currency,
-    reverse: bool,
-    contract_id: Option<&str>,
-) -> Result<Option<&str>, Error> {
-    if from != Currency::UsdtRgb && to != Currency::UsdtRgb {
-        return Ok(None);
-    }
-    let expected = if reverse {
-        (Currency::Btc, Currency::UsdtRgb)
-    } else {
-        (Currency::UsdtRgb, Currency::Btc)
-    };
-    if (from, to) != expected {
-        return Err(Error::Generic("Unsupported USDT-RGB swap direction".into()));
-    }
-    match contract_id {
-        Some(id) if !id.trim().is_empty() => Ok(Some(id)),
-        _ => Err(Error::Generic(
-            "USDT-RGB swaps require rgb_contract_id before creation".into(),
-        )),
-    }
+fn parse_preimage_hash(hex: &str) -> Result<sha256::Hash, Error> {
+    hex.parse().map_err(|e| Error::Generic(format!("{e}")))
 }
 
 /// The RGB allocation a KaleidoSwap `USDT-RGB` HTLC carries.
@@ -1008,6 +840,12 @@ pub struct CreateChainRequest {
     /// against it. Ignored unless a side is `L-USDT`.
     #[uniffi(default = None)]
     pub lusdt_asset_id: Option<String>,
+    /// Ask the maker's Liquid lockup of a non-L-BTC asset (L-USDT) to also
+    /// pay L-BTC to the same HTLC, so the claim can pay its fee from it and
+    /// the claiming wallet needs no L-BTC. `claim_details.claim_fee_output`
+    /// in the response says whether it does.
+    #[uniffi(default = None)]
+    pub claim_fee_output: Option<bool>,
 }
 
 #[uniffi::remote(Record)]
@@ -1449,7 +1287,7 @@ pub struct SwapRestoreIndexResponse {
 /// Refuse to pay a reverse swap whose lockup timeout is mature or within
 /// `min_headroom_blocks` of `current_height`, which must be the lockup chain's
 /// tip from a `ChainClient` (`bitcoin_tip_height` / `liquid_tip_height`), not
-/// the maker's `get_height`. Security review 2026-10-28, finding 2.
+/// the maker's `get_height`.
 #[uniffi::export]
 pub fn validate_reverse_timeout_headroom(
     response: CreateReverseResponse,

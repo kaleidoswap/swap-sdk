@@ -63,6 +63,9 @@ pub enum Error {
     /// own error, code included, is kept.
     Signer(Box<crate::swaps::kaleidoswap::SwapError>),
     Generic(String),
+    /// The caller's request is unusable as given, and nothing was sent. The
+    /// message names the offending field by its Rust (snake_case) name.
+    InvalidArgument(String),
     HTTPStatusNotSuccess(reqwest::StatusCode, Value),
     /// A request the server answered with a success status, whose body did not
     /// deserialize into the expected type: the request worked and the two sides
@@ -333,6 +336,7 @@ impl Error {
             Error::RgbFeeInputRequired => "rgb_fee_input_required",
             Error::Signer(_) => "Signer",
             Error::Generic(_) => "Generic",
+            Error::InvalidArgument(_) => "InvalidArgument",
             Error::HTTPStatusNotSuccess(_, _) => "HTTPStatusNotSuccess",
             Error::HTTPResponseBodyInvalid(_, _) => "HTTPResponseBodyInvalid",
         }
@@ -381,6 +385,7 @@ impl Error {
             }
             Error::Signer(e) => format!("signer: {}", e.message),
             Error::Generic(e) => e.clone(),
+            Error::InvalidArgument(e) => e.clone(),
             Error::HTTPStatusNotSuccess(status, body) => {
                 format!("HTTP Status Not Success: {status}, {body}")
             }
@@ -508,6 +513,7 @@ impl std::error::Error for Error {
             | Error::RgbFeeInputRequired
             | Error::Signer(_)
             | Error::Generic(_)
+            | Error::InvalidArgument(_)
             | Error::HTTPStatusNotSuccess(_, _)
             | Error::HTTPResponseBodyInvalid(_, _) => None,
         }
@@ -719,6 +725,7 @@ mod tests {
             Error::Bolt11(lightning_invoice::Bolt11Invoice::from_str("nonsense").unwrap_err()),
             Error::BIP85(bip85_extended::Error::InvalidWordCount(7)),
             Error::Generic("flattened".to_string()),
+            Error::InvalidArgument("set one amount".to_string()),
             Error::Hex("odd hex string length".to_string()),
             Error::Protocol("not a key".to_string()),
             Error::LiquidFeeAssetRequired,

@@ -84,8 +84,31 @@ pub(crate) fn internal_err_js(_: JsValue) -> JsValue {
     coded_err(INTERNAL, "reading the options object threw")
 }
 
+/// `rgb_contract_id` to `rgbContractId`, for every snake_case word in `message`.
+fn camel_case_fields(message: &str) -> String {
+    let mut out = String::with_capacity(message.len());
+    let mut chars = message.chars().peekable();
+    while let Some(c) = chars.next() {
+        let joins_words = c == '_'
+            && out.ends_with(|p: char| p.is_ascii_lowercase())
+            && chars.peek().is_some_and(char::is_ascii_lowercase);
+        if joins_words {
+            out.extend(chars.next().map(|next| next.to_ascii_uppercase()));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub(crate) fn core_err(e: ::kaleidoswap::error::Error) -> JsValue {
-    let error = js_sys::Error::new(&e.message());
+    let message = match &e {
+        // The core names request fields as Rust does; JS callers know the same
+        // fields by their camelCase serde names.
+        ::kaleidoswap::error::Error::InvalidArgument(message) => camel_case_fields(message),
+        _ => e.message(),
+    };
+    let error = js_sys::Error::new(&message);
     set_code(&error, &e.name());
     error.into()
 }

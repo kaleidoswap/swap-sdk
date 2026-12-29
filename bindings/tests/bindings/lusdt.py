@@ -148,6 +148,15 @@ async def main(url):
         details = response.claim_details if kind == "chain" else response
         assert details.asset_id == LUSDT
 
+        # The maker's lockup carries a claim-fee output only when asked to; a
+        # submarine swap locks the caller's own output.
+        assert "claimFeeOutput" not in REQUESTS[-1]
+        if kind != "submarine":
+            request.claim_fee_output = True
+            await create(request)
+            assert REQUESTS[-1]["claimFeeOutput"] is True
+            request.claim_fee_output = None
+
         # A response locking another asset fails validation after the post.
         if kind == "chain":
             REPLY["claimDetails"]["assetId"] = OTHER

@@ -533,7 +533,7 @@ def _uniffi_check_api_checksums(lib):
         )
     if (
         lib.uniffi_kaleidoswap_checksum_func_validate_reverse_timeout_headroom()
-        != 42093
+        != 44072
     ):
         raise InternalError(
             "UniFFI API checksum mismatch: try cleaning and rebuilding your project"
@@ -5595,6 +5595,14 @@ class CreateChainRequest:
     against it. Ignored unless a side is `L-USDT`.
     """
 
+    claim_fee_output: "typing.Optional[bool]"
+    """
+    Ask the maker's Liquid lockup of a non-L-BTC asset (L-USDT) to also
+    pay L-BTC to the same HTLC, so the claim can pay its fee from it and
+    the claiming wallet needs no L-BTC. `claim_details.claim_fee_output`
+    in the response says whether it does.
+    """
+
     def __init__(
         self,
         *,
@@ -5610,6 +5618,7 @@ class CreateChainRequest:
         pair_hash: "typing.Optional[str]" = _DEFAULT,
         referral_id: "typing.Optional[str]" = _DEFAULT,
         lusdt_asset_id: "typing.Optional[str]" = _DEFAULT,
+        claim_fee_output: "typing.Optional[bool]" = _DEFAULT,
     ):
         self._from = _from
         self.to = to
@@ -5644,9 +5653,13 @@ class CreateChainRequest:
             self.lusdt_asset_id = None
         else:
             self.lusdt_asset_id = lusdt_asset_id
+        if claim_fee_output is _DEFAULT:
+            self.claim_fee_output = None
+        else:
+            self.claim_fee_output = claim_fee_output
 
     def __str__(self):
-        return "CreateChainRequest(_from={}, to={}, from_currency={}, to_currency={}, preimage_hash={}, claim_public_key={}, refund_public_key={}, user_lock_amount={}, server_lock_amount={}, pair_hash={}, referral_id={}, lusdt_asset_id={})".format(
+        return "CreateChainRequest(_from={}, to={}, from_currency={}, to_currency={}, preimage_hash={}, claim_public_key={}, refund_public_key={}, user_lock_amount={}, server_lock_amount={}, pair_hash={}, referral_id={}, lusdt_asset_id={}, claim_fee_output={})".format(
             self._from,
             self.to,
             self.from_currency,
@@ -5659,6 +5672,7 @@ class CreateChainRequest:
             self.pair_hash,
             self.referral_id,
             self.lusdt_asset_id,
+            self.claim_fee_output,
         )
 
     def __eq__(self, other):
@@ -5686,6 +5700,8 @@ class CreateChainRequest:
             return False
         if self.lusdt_asset_id != other.lusdt_asset_id:
             return False
+        if self.claim_fee_output != other.claim_fee_output:
+            return False
         return True
 
 
@@ -5705,6 +5721,7 @@ class _UniffiConverterTypeCreateChainRequest(_UniffiConverterRustBuffer):
             pair_hash=_UniffiConverterOptionalString.read(buf),
             referral_id=_UniffiConverterOptionalString.read(buf),
             lusdt_asset_id=_UniffiConverterOptionalString.read(buf),
+            claim_fee_output=_UniffiConverterOptionalBool.read(buf),
         )
 
     @staticmethod
@@ -5721,6 +5738,7 @@ class _UniffiConverterTypeCreateChainRequest(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.check_lower(value.pair_hash)
         _UniffiConverterOptionalString.check_lower(value.referral_id)
         _UniffiConverterOptionalString.check_lower(value.lusdt_asset_id)
+        _UniffiConverterOptionalBool.check_lower(value.claim_fee_output)
 
     @staticmethod
     def write(value, buf):
@@ -5736,6 +5754,7 @@ class _UniffiConverterTypeCreateChainRequest(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.write(value.pair_hash, buf)
         _UniffiConverterOptionalString.write(value.referral_id, buf)
         _UniffiConverterOptionalString.write(value.lusdt_asset_id, buf)
+        _UniffiConverterOptionalBool.write(value.claim_fee_output, buf)
 
 
 class CreateChainResponse:
@@ -5848,6 +5867,14 @@ class CreateReverseRequest:
     Expected RGB contract, pinned locally and never sent to the maker.
     """
 
+    claim_fee_output: "typing.Optional[bool]"
+    """
+    Ask the maker's Liquid lockup of a non-L-BTC asset (L-USDT) to also
+    pay L-BTC to the same HTLC, so the claim can pay its fee from it and
+    the claiming wallet needs no L-BTC. The response's `claim_fee_output`
+    says whether it does.
+    """
+
     def __init__(
         self,
         *,
@@ -5867,6 +5894,7 @@ class CreateReverseRequest:
         referral_id: "typing.Optional[str]" = _DEFAULT,
         lusdt_asset_id: "typing.Optional[str]" = _DEFAULT,
         rgb_contract_id: "typing.Optional[str]" = _DEFAULT,
+        claim_fee_output: "typing.Optional[bool]" = _DEFAULT,
     ):
         self._from = _from
         self.to = to
@@ -5920,9 +5948,13 @@ class CreateReverseRequest:
             self.rgb_contract_id = None
         else:
             self.rgb_contract_id = rgb_contract_id
+        if claim_fee_output is _DEFAULT:
+            self.claim_fee_output = None
+        else:
+            self.claim_fee_output = claim_fee_output
 
     def __str__(self):
-        return "CreateReverseRequest(_from={}, to={}, from_currency={}, to_currency={}, preimage_hash={}, claim_public_key={}, invoice_amount={}, onchain_amount={}, pair_hash={}, description={}, description_hash={}, address={}, address_signature={}, referral_id={}, lusdt_asset_id={}, rgb_contract_id={})".format(
+        return "CreateReverseRequest(_from={}, to={}, from_currency={}, to_currency={}, preimage_hash={}, claim_public_key={}, invoice_amount={}, onchain_amount={}, pair_hash={}, description={}, description_hash={}, address={}, address_signature={}, referral_id={}, lusdt_asset_id={}, rgb_contract_id={}, claim_fee_output={})".format(
             self._from,
             self.to,
             self.from_currency,
@@ -5939,6 +5971,7 @@ class CreateReverseRequest:
             self.referral_id,
             self.lusdt_asset_id,
             self.rgb_contract_id,
+            self.claim_fee_output,
         )
 
     def __eq__(self, other):
@@ -5974,6 +6007,8 @@ class CreateReverseRequest:
             return False
         if self.rgb_contract_id != other.rgb_contract_id:
             return False
+        if self.claim_fee_output != other.claim_fee_output:
+            return False
         return True
 
 
@@ -5997,6 +6032,7 @@ class _UniffiConverterTypeCreateReverseRequest(_UniffiConverterRustBuffer):
             referral_id=_UniffiConverterOptionalString.read(buf),
             lusdt_asset_id=_UniffiConverterOptionalString.read(buf),
             rgb_contract_id=_UniffiConverterOptionalString.read(buf),
+            claim_fee_output=_UniffiConverterOptionalBool.read(buf),
         )
 
     @staticmethod
@@ -6017,6 +6053,7 @@ class _UniffiConverterTypeCreateReverseRequest(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.check_lower(value.referral_id)
         _UniffiConverterOptionalString.check_lower(value.lusdt_asset_id)
         _UniffiConverterOptionalString.check_lower(value.rgb_contract_id)
+        _UniffiConverterOptionalBool.check_lower(value.claim_fee_output)
 
     @staticmethod
     def write(value, buf):
@@ -6036,6 +6073,7 @@ class _UniffiConverterTypeCreateReverseRequest(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.write(value.referral_id, buf)
         _UniffiConverterOptionalString.write(value.lusdt_asset_id, buf)
         _UniffiConverterOptionalString.write(value.rgb_contract_id, buf)
+        _UniffiConverterOptionalBool.write(value.claim_fee_output, buf)
 
 
 class CreateReverseResponse:
@@ -20777,7 +20815,7 @@ def validate_reverse_timeout_headroom(
     Refuse to pay a reverse swap whose lockup timeout is mature or within
     `min_headroom_blocks` of `current_height`, which must be the lockup chain's
     tip from a `ChainClient` (`bitcoin_tip_height` / `liquid_tip_height`), not
-    the maker's `get_height`. Security review 2026-10-28, finding 2.
+    the maker's `get_height`.
     """
 
     _UniffiConverterTypeCreateReverseResponse.check_lower(response)
