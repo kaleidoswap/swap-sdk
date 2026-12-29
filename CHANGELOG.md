@@ -26,7 +26,7 @@ All notable changes to this project will be documented in this file.
   own copy of the checks, so each now runs all of them. TypeScript refuses a
   reverse swap that sets both `invoiceAmount` and `onchainAmount`, or neither
   and no `invoice`, before contacting the maker. Python and React Native make
-  that check before fetching the pair card rather than after.
+  that check before looking up the accepted pair card rather than after.
 
 ### Changed — documentation
 
