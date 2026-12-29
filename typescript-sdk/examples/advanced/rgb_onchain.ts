@@ -1,60 +1,59 @@
 /**
- * Atomic BTC <-> USDT-RGB swap on L1: one transaction moves both legs, with no
- * HTLC and no refund. The SDK quotes, verifies and tracks; the two signing
- * steps belong to an rgb-lib wallet, so this example hands them over in files:
+ * On-chain BTC <-> USDT-RGB swap in one transaction: no HTLC and no refund. The
+ * SDK quotes, verifies and tracks; the two signing steps belong to an rgb-lib
+ * wallet, so this example hands them over in files:
  *
- *   node examples/advanced/06-atomic.ts
- *     Quote and verify. Writes the offer to $ATOMIC_DIR/offer.json and stops.
- *     Feed it to the wallet's accept_swap_offer; save the request.
+ *   node examples/advanced/rgb_onchain.ts
+ *     Quote and verify. Writes the offer to $RGB_ONCHAIN_DIR/offer.json and
+ *     stops. Feed it to the wallet's accept_swap_offer; save the request.
  *
- *   ATOMIC_SWAP_ID=... node examples/advanced/06-atomic.ts request
- *     Posts $ATOMIC_DIR/request.json, writes proposal.json. Needs the
- *     wallet's list_unspents output in unspents.json: a proposal that lists
- *     any of those coins as the maker's is refused. Feed proposal.json to
+ *   RGB_ONCHAIN_SWAP_ID=... node examples/advanced/rgb_onchain.ts request
+ *     Posts request.json, writes proposal.json. Needs the wallet's
+ *     list_unspents output in unspents.json: a proposal that lists any of those
+ *     coins as the maker's is refused. Feed proposal.json to
  *     complete_swap_proposal; save the completion.
  *
- *   ATOMIC_SWAP_ID=... node examples/advanced/06-atomic.ts complete
- *     Posts $ATOMIC_DIR/completion.json; the maker signs last and broadcasts.
- *     Writes the finalized completion for accept_swap_transfers, then tracks
- *     the swap to a terminal state.
+ *   RGB_ONCHAIN_SWAP_ID=... node examples/advanced/rgb_onchain.ts complete
+ *     Posts completion.json; the maker signs last and broadcasts. Writes
+ *     finalized.json for accept_swap_transfers, then tracks the swap to a
+ *     terminal state.
  *
- * The live signet maker ships atomic pairs disabled; run it against a regtest
- * maker with KALEIDO_NETWORK=regtest.
+ * The live signet maker ships these pairs disabled; run it against a regtest
+ * maker with `KALEIDO_NETWORK=regtest`.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-  ATOMIC_BTC_TO_USDT_RGB,
-  ATOMIC_USDT_RGB_TO_BTC,
-  AtomicSwaps,
-  SwapClient,
+  RGB_ONCHAIN_BTC_TO_USDT_RGB,
+  RGB_ONCHAIN_USDT_RGB_TO_BTC,
+  RgbOnchainSwaps,
   init,
-  type AtomicPairName,
+  type RgbOnchainPairName,
 } from "kaleidoswap";
 
-import { die, makerUrl, network, optionalInt, required } from "./common.ts";
+import { apiClient, die, network, optionalInt, requiredEnv } from "./common.ts";
 
 try {
   await init();
 
   const net = network();
-  const atomic = new AtomicSwaps(new SwapClient(makerUrl(net)));
-  const dir = process.env.ATOMIC_DIR ?? "atomic-swap";
+  const swaps = new RgbOnchainSwaps(apiClient(net));
+  const dir = process.env.RGB_ONCHAIN_DIR ?? "rgb-onchain-swap";
   await mkdir(dir, { recursive: true });
   const step = process.argv[2] ?? "quote";
 
   if (step === "quote") {
-    const pair: AtomicPairName =
-      process.env.ATOMIC_PAIR === ATOMIC_USDT_RGB_TO_BTC
-        ? ATOMIC_USDT_RGB_TO_BTC
-        : ATOMIC_BTC_TO_USDT_RGB;
-    const cards = await atomic.pairs();
+    const pair: RgbOnchainPairName =
+      process.env.RGB_ONCHAIN_PAIR === RGB_ONCHAIN_USDT_RGB_TO_BTC
+        ? RGB_ONCHAIN_USDT_RGB_TO_BTC
+        : RGB_ONCHAIN_BTC_TO_USDT_RGB;
+    const cards = await swaps.pairs();
     const [from, to] = pair.split("/");
     const card = cards[from]?.[to];
     if (!card) {
       throw new Error(
-        `the maker serves no ${pair} atomic pair (it lists ${JSON.stringify(Object.keys(cards))})`,
+        `the maker serves no ${pair} pair (it lists ${JSON.stringify(Object.keys(cards))})`,
       );
     }
     console.log(
@@ -63,31 +62,23 @@ try {
     );
 
     // Throws unless the quote, and the offer inside it, are what was asked.
-    const quote = await atomic.quote(
+    const quote = await swaps.quote(
       {
         pair,
-        amount: BigInt(optionalInt("ATOMIC_AMOUNT", 100_000)),
+        amount: optionalInt("RGB_ONCHAIN_AMOUNT", 100_000),
         direction: "from",
       },
       {
-        assetId: required(
-          "USDT_RGB_ASSET_ID",
-          "the rgb:... contract id your wallet holds",
-        ),
+        assetId: requiredEnv("USDT_RGB_ASSET_ID"),
         // rgb-lib's network name for the wallet; check yours for signet.
         bitcoinNetwork:
           process.env.RGB_BITCOIN_NETWORK ??
           (net === "regtest" ? "Regtest" : "Signet"),
-        maxNetworkFeeSat: BigInt(optionalInt("ATOMIC_MAX_FEE_SAT", 10_000)),
+        maxNetworkFeeSat: optionalInt("RGB_ONCHAIN_MAX_FEE_SAT", 10_000),
         // The price protection: the least you accept to receive, in the
         // output asset's base units (sats, or USDT-RGB's 6-decimal units).
         // maxServiceFee alone would not bound it.
-        minToAmount: BigInt(
-          required(
-            "ATOMIC_MIN_TO_AMOUNT",
-            "the least you accept to receive, in base units",
-          ),
-        ),
+        minToAmount: BigInt(requiredEnv("RGB_ONCHAIN_MIN_TO_AMOUNT")),
         maxOfferTtlSecs: 3_600n,
         // Sats each RGB receive output carries; rgb-lib's default is 1,000.
         maxRgbOutputSat: 2_000n,
@@ -103,17 +94,17 @@ try {
     );
     console.log(
       `\noffer written to ${join(dir, "offer.json")}. Run accept_swap_offer, save ` +
-        `request.json beside it, then:\n  ATOMIC_SWAP_ID=${quote.id} node 06-atomic.ts request`,
+        `request.json beside it, then:\n  RGB_ONCHAIN_SWAP_ID=${quote.id} node examples/advanced/rgb_onchain.ts request`,
     );
   } else if (step === "request") {
-    const id = required("ATOMIC_SWAP_ID", "the quote id");
+    const id = requiredEnv("RGB_ONCHAIN_SWAP_ID");
     const request = await readFile(join(dir, "request.json"), "utf8");
     // Every coin the wallet holds: rgb-lib's list_unspents. rgb-lib before
     // kaleidoswap/rgb-lib#18 signs any of them a proposal lists, so the SDK
     // refuses a proposal that lists one as the maker's.
     const unspents: { utxo: { outpoint: { txid: string; vout: number } } }[] =
       JSON.parse(await readFile(join(dir, "unspents.json"), "utf8"));
-    const { proposal, status, makerInputs } = await atomic.request(
+    const { proposal, status, makerInputs } = await swaps.request(
       id,
       request,
       unspents.map(({ utxo }) => utxo.outpoint),
@@ -124,22 +115,22 @@ try {
     console.log(
       `${id}: ${status}. Run complete_swap_proposal on proposal.json,`,
     );
-    console.log(`save completion.json, then: node 06-atomic.ts complete`);
+    console.log(
+      `save completion.json, then: node examples/advanced/rgb_onchain.ts complete`,
+    );
   } else if (step === "complete") {
-    const id = required("ATOMIC_SWAP_ID", "the quote id");
+    const id = requiredEnv("RGB_ONCHAIN_SWAP_ID");
     const completion = await readFile(join(dir, "completion.json"), "utf8");
-    const done = await atomic.complete(id, completion);
+    const done = await swaps.complete(id, completion);
     await writeFile(join(dir, "finalized.json"), done.completion);
     console.log(`${id}: broadcast ${done.txid}`);
-    const final = await atomic.track(id, {
+    const final = await swaps.track(id, {
       onStatus: (s) =>
         console.log(`  ${s.status} (${s.confirmations} confirmations)`),
     });
-    console.log(
-      final.status === "transaction.claimed"
-        ? "settled. Run accept_swap_transfers with finalized.json."
-        : `ended ${final.status}`,
-    );
+    if (final.status !== "transaction.claimed")
+      throw new Error(`swap ${id} ended ${final.status}, not settled`);
+    console.log("Done. Run accept_swap_transfers with finalized.json.");
   } else {
     throw new Error(`unknown step ${step}: quote | request | complete`);
   }

@@ -17,24 +17,27 @@
 //! `ARK_PAYOUT_ADDRESS` / `BOLT11_INVOICE` + `ARK_REFUND_ADDRESS` to receive
 //! real quotes — and then either act on them or let them expire.
 //!
-//!   MAKER_URL=https://maker.signet.kaleidoswap.com/v2 cargo run --example corridor_quote
+//! ```text
+//! cargo run --example corridor
+//! ```
+
+mod common;
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anyhow::Result;
 use kaleidoswap::bitcoin::hashes::{sha256, Hash};
 use kaleidoswap::bitcoin::secp256k1::rand::{self, RngCore};
 use kaleidoswap::corridor::{
     new_rfq_id, AmountSide, LightningReceiveRequest, LightningSendRequest, RfqAnswer, RfqQuote,
 };
-use kaleidoswap::error::Error;
-use kaleidoswap::swaps::boltz::BoltzApiClientV2;
+use kaleidoswap::network::BitcoinChain;
+
+use common::{api_client, network, optional_env, optional_u64, sdk};
 
 /// secp256k1's generator point, x-only: a valid key nobody holds the secret to.
 /// Fine for a quote you will not act on; use your own wallet's key otherwise.
 const G_X: &str = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
-
-fn env_or(key: &str, default: &str) -> String {
-    std::env::var(key).unwrap_or_else(|_| default.to_owned())
-}
 
 fn now() -> u64 {
     SystemTime::now()
@@ -58,12 +61,14 @@ fn describe(quote: &RfqQuote) {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Error> {
-    let client = BoltzApiClientV2::new(
-        env_or("MAKER_URL", "https://maker.signet.kaleidoswap.com/v2"),
-        None,
-    )?;
-    println!("corridor: {}", client.corridor_root()?);
+async fn main() -> Result<()> {
+    let network = network()?;
+    let client = api_client(network)?;
+    let amount = optional_u64("ARK_RECEIVE_SATS", 12_000)?;
+    println!(
+        "corridor: {}",
+        sdk(client.corridor_root(), "read the corridor URL")?
+    );
 
     // ---- receive: pay a hold invoice over Lightning, receive on Arkade -------
     // The preimage is YOURS — the maker never sees it until you claim.
@@ -79,10 +84,10 @@ async fn main() -> Result<(), Error> {
             // its rate card, so the price is the free variable and rounds UP
             // by a sat or two — check `to_amount >= amount`, never equality.
             amount_side: AmountSide::To,
-            amount: 12_000,
+            amount,
             payment_hash: payment_hash.clone(),
-            payout_address: env_or("ARK_PAYOUT_ADDRESS", "not-an-ark-address"),
-            payout_pubkey: G_X.to_owned(),
+            payout_address: optional_env("ARK_PAYOUT_ADDRESS", "not-an-ark-address"),
+            payout_pubkey: optional_env("ARK_PAYOUT_PUBKEY", G_X),
             claim_packet: None,
         })
         .await?;
@@ -92,12 +97,13 @@ async fn main() -> Result<(), Error> {
         RfqAnswer::Refusal(refusal) => println!("  refused: {:?}", refusal.reason),
         RfqAnswer::Quote(quote) => {
             describe(quote);
-            assert!(quote.to_amount >= 12_000, "the maker rounds up, never down");
+            assert!(quote.to_amount >= amount, "the maker rounds up, never down");
             // The invoice is the MAKER's: before it reaches a payer, it must pay
             // OUR hash for exactly `from_amount`, and a payment at the deadline
             // must still leave 30 minutes to claim before the maker's refund
             // opens. Both gates are on the quote.
-            let facts = quote.verify_receive_invoice(&payment_hash, bitcoin::Network::Signet)?;
+            let facts =
+                quote.verify_receive_invoice(&payment_hash, BitcoinChain::from(network).into())?;
             quote.assert_receivable(&facts, now(), Some(quote.from_amount))?;
             println!(
                 "  pay {} sats by {} via {}…",
@@ -113,8 +119,8 @@ async fn main() -> Result<(), Error> {
     let send = client
         .quote_lightning_send(&LightningSendRequest {
             rfq_id: new_rfq_id(),
-            invoice: env_or("BOLT11_INVOICE", "lnbc1..."),
-            refund_address: env_or("ARK_REFUND_ADDRESS", "not-an-ark-address"),
+            invoice: optional_env("BOLT11_INVOICE", "lnbc1..."),
+            refund_address: optional_env("ARK_REFUND_ADDRESS", "not-an-ark-address"),
             client_refund_pubkey: G_X.to_owned(),
         })
         .await?;

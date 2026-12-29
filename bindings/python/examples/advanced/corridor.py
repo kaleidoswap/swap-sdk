@@ -1,4 +1,4 @@
-"""Quote the Arkade Intents corridor in both directions, against the live signet maker.
+"""Quote the Arkade Intents corridor in both directions, against the signet maker.
 
 `arkade:BTC <-> lightning:BTC` is not a Boltz-shaped route: the maker serves it
 as an RFQ over `POST /v1/swap`, beside its `/v2` surface, and answers with a
@@ -13,8 +13,10 @@ track — is what a Python host can carry without that dependency.
 
 A quote is a real reservation on the maker's side, so the receive request below
 is left with an undecodable payout address on purpose: the maker refuses it
-before creating anything. Replace `PAYOUT_ADDRESS` with your own Ark address to
-receive a real quote — and then either pay its invoice or let it expire.
+before creating anything. Set `ARK_PAYOUT_ADDRESS` and `ARK_PAYOUT_PUBKEY` to your
+own for a real quote — and then either pay its invoice or let it expire.
+
+    python examples/advanced/corridor.py
 """
 
 import asyncio
@@ -23,6 +25,8 @@ import os
 import time
 
 import kaleidoswap as sdk
+
+from common import api_client, network, optional_int
 
 # secp256k1's generator point, x-only: a valid key nobody holds the secret to.
 # Fine for a quote you will not act on; use your own wallet's key otherwise.
@@ -51,7 +55,8 @@ def describe(answer: sdk.RfqAnswer) -> None:
 
 
 async def main() -> None:
-    client = sdk.SwapClient.default(sdk.Network.SIGNET)
+    client = api_client(network())
+    amount = optional_int("ARK_RECEIVE_SATS", 12_000)
     print("corridor:", client.corridor_url())
 
     # ---- receive: pay a hold invoice over Lightning, receive on Arkade ---------
@@ -65,10 +70,10 @@ async def main() -> None:
             # rate card, so the price is the free variable and rounds UP by a sat
             # or two — check `to_amount >= amount`, never equality.
             amount_side=sdk.AmountSide.TO,
-            amount=12_000,
+            amount=amount,
             payment_hash=payment_hash,
             payout_address=PAYOUT_ADDRESS,
-            payout_pubkey=G_X,
+            payout_pubkey=os.environ.get("ARK_PAYOUT_PUBKEY", G_X),
             claim_packet=None,
         )
     )
@@ -80,7 +85,7 @@ async def main() -> None:
         # opens. Both checks live on the quote in the Rust core; the Python
         # surface exposes the quote's fields, so here they are spelled out.
         assert receive.quote.profile.invoice, "a receive quote must name the invoice"
-        assert receive.quote.to_amount >= 12_000
+        assert receive.quote.to_amount >= amount
         now = int(time.time())
         assert receive.quote.valid_until > now, "quote already expired"
         print(
@@ -96,7 +101,7 @@ async def main() -> None:
     send = await client.quote_lightning_send(
         sdk.LightningSendRequest(
             rfq_id=sdk.new_rfq_id(),
-            invoice=os.environ.get("BOLT11", "lnbc1..."),
+            invoice=os.environ.get("BOLT11_INVOICE", "lnbc1..."),
             refund_address=os.environ.get("ARK_REFUND_ADDRESS", "not-an-ark-address"),
             client_refund_pubkey=G_X,
         )

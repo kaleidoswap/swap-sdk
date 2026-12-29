@@ -1,6 +1,6 @@
 /**
  * Submarine swap with the high-level surface: on-chain BTC -> a Lightning
- * invoice. The same flow as ../advanced/02-submarine.ts, refund included: a
+ * invoice. The same flow as ../advanced/submarine.ts, refund included: a
  * swap that unwinds after funding is refunded by the driver, or by `resume()`
  * next run.
  *

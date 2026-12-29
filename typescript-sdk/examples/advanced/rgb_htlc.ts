@@ -1,6 +1,7 @@
 /**
- * RGB wallet adapter example. This exports integration helpers, not a live swap
- * CLI. The wallet implements rgb-lib calls; the SDK never imports rgb-lib.
+ * RGB wallet adapter: claim or refund a USDT-RGB HTLC swap. These are helpers
+ * to integrate, not a live swap; running it prints that and exits. The wallet
+ * implements the rgb-lib calls; the SDK never imports rgb-lib.
  */
 import {
   type ColoredRgbPsbt,
@@ -86,3 +87,6 @@ export function finalizeRgbRefund(
 // psbt_op_provide_receive_consignment for the destination receive. Wait for the
 // refund timeout before broadcasting a refund, and confirm a claim before it.
 // Free result.transaction, when present, after use.
+
+if (process.argv[1]?.endsWith("rgb_htlc.ts"))
+  console.log("helpers for an rgb-lib wallet, not a live swap: read this file");

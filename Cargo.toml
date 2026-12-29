@@ -62,12 +62,20 @@ name = "simple_resume"
 path = "examples/simple/resume.rs"
 
 [[example]]
+name = "pairs"
+path = "examples/advanced/pairs.rs"
+
+[[example]]
 name = "advanced_submarine"
 path = "examples/advanced/submarine.rs"
 
 [[example]]
 name = "advanced_reverse"
 path = "examples/advanced/reverse.rs"
+
+[[example]]
+name = "chain"
+path = "examples/advanced/chain.rs"
 
 [[example]]
 name = "lusdt_submarine"
@@ -78,8 +86,18 @@ name = "lusdt_reverse"
 path = "examples/advanced/lusdt_reverse.rs"
 
 [[example]]
-name = "corridor_quote"
-path = "examples/advanced/corridor_quote.rs"
+name = "corridor"
+path = "examples/advanced/corridor.rs"
+
+[[example]]
+name = "rgb_htlc"
+path = "examples/advanced/rgb_htlc.rs"
+
+[[example]]
+name = "rgb_onchain"
+path = "examples/advanced/rgb_onchain.rs"
+
+# Manual probes of the maker and the SDK, not examples.
 
 [[example]]
 name = "signet_smoke"

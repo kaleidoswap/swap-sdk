@@ -1,4 +1,5 @@
-"""RGB wallet adapter example, not a live swap CLI.
+"""RGB wallet adapter: claim or refund a USDT-RGB HTLC swap. These are helpers
+to integrate, not a live swap; running it prints that and exits.
 
 The caller first creates a swap with rgb_contract_id pinned. Before claiming,
 rgb-lib must accept the maker's lock consignment and enforce min_confirmations.
@@ -62,3 +63,6 @@ async def finalize_rgb_spend(
 # Persist the operation/spend, psbt_op_mark_broadcast, broadcast the final tx,
 # psbt_op_apply, and psbt_op_provide_receive_consignment for the receive. A refund
 # must wait for the timeout; a claim must confirm before it.
+
+if __name__ == "__main__":
+    print("helpers for an rgb-lib wallet, not a live swap: read this file")

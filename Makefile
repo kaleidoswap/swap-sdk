@@ -37,6 +37,7 @@ validate-release-readiness: validate-release-version
 # so the mobile/native surface cannot silently fall behind the browser one.
 check-binding-parity:
 	@python3 scripts/check_binding_parity.py
+	@python3 scripts/check_example_parity.py
 
 check-compatibility-boundary:
 	@python3 scripts/check_compatibility_boundary.py

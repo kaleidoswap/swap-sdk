@@ -37,6 +37,16 @@ All notable changes to this project will be documented in this file.
   `rgb_onchain_swap`, with `RgbOnchain*` types. The maker's routes, pair ids and
   JSON are the same. Refusal messages now say "on-chain RGB" where they said
   "atomic"; match on the error code, not the text.
+- Every language has the same examples, under the same names, with the same
+  settings and signet as the default network. Added: `pairs`, `chain`, `rgb_htlc`
+  and `rgb_onchain` in Rust; `pairs`, `lusdt_submarine`, `lusdt_reverse` and
+  `rgb_onchain` in Python; `chain`, `lusdt_submarine` and `lusdt_reverse` in
+  TypeScript; all of `advanced/` in React Native. The Python ones no longer
+  prompt or use throwaway keys. The TypeScript `reverse` pays on-chain BTC, and
+  its `submarine` refunds in the same run instead of through `--refund`. Files
+  lose their numbers (`01-pairs.ts` is `pairs.ts`), `corridor_quote` is `corridor`
+  and `rgb_spend` is `rgb_htlc`. `make check-binding-parity` fails when the sets
+  differ.
 
 ### Deprecated
 

@@ -78,7 +78,7 @@ programs for the high-level surface below (`simple/`) and for the engine
 
 ```sh
 npm install && npm run build   # the examples import this build
-cd examples && npm install && node advanced/01-pairs.ts
+cd examples && npm install && node advanced/pairs.ts
 ```
 
 `"regtest"` resolves to `http://localhost:9001/v2` and needs this
@@ -860,7 +860,7 @@ and rgb-lib before claiming. Refunds wait for the timeout; claims must confirm
 before it. Insufficient HTLC sats produce `rgb_fee_input_required`; prepare with
 caller inputs instead.
 
-See [the wallet adapter example](examples/advanced/05-rgb-spend.ts) and
+See [the wallet adapter example](examples/advanced/rgb_htlc.ts) and
 [the RGB swap guide](../docs/rgb-swaps.md). The adapter is a coordination example;
 the [native regtest example](../examples/rgb-regtest/README.md) records actual RGB wallet validation.
 
