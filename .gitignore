@@ -18,4 +18,4 @@ bindings/python/examples/swaps/
 examples/swaps/
 .DS_Store
 # Native RGB regtest wallets, node keys and swap recovery state.
-examples/rgb-regtest/run/
+regtest/rgb/run/

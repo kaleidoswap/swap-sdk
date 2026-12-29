@@ -1,6 +1,6 @@
 name: RGB regtest
 
-# The TypeScript RGB examples (examples/rgb-regtest/ts-run.ts) against a real
+# The TypeScript RGB examples (regtest/rgb/ts-run.ts) against a real
 # maker daemon, rgb-lib wallets, Bitcoin Core and two Lightning nodes on a
 # fresh regtest stack. Owner-triggered, like the schema-drift check: it builds
 # the private maker, so it needs read-only Contents access to
@@ -74,9 +74,9 @@ jobs:
           make wasm-pack-build
           npm --prefix typescript-sdk run build
       - name: Build the rgb-lib wallet bridge
-        run: cargo "+${NATIVE_RUST_VERSION}" build --manifest-path examples/rgb-regtest/Cargo.toml --locked
+        run: cargo "+${NATIVE_RUST_VERSION}" build --manifest-path regtest/rgb/Cargo.toml --locked
       - name: Start the regtest stack
-        run: examples/rgb-regtest/regtest.sh up
+        run: regtest/rgb/regtest.sh up
       - name: Apply the maker schema to the fresh regtest database
         env:
           MAKER_DATABASE__URL: postgres://postgres:postgres@127.0.0.1:25433/maker
@@ -84,7 +84,7 @@ jobs:
       - name: Bootstrap wallets, asset and channel
         env:
           RGB_MAKER_BIN: ${{ github.workspace }}/maker/target/debug/kaleidoswap-maker
-        run: examples/rgb-regtest/target/debug/rgb-sdk-regtest bootstrap
+        run: regtest/rgb/target/debug/rgb-sdk-regtest bootstrap
       - name: Run the TypeScript swaps
         env:
           RGB_MAKER_BIN: ${{ github.workspace }}/maker/target/debug/kaleidoswap-maker
@@ -94,7 +94,7 @@ jobs:
         run: |
           RGB_MAKER_REVISION="$(git -C maker rev-parse HEAD)" \
           RGB_SDK_REVISION="$(git rev-parse HEAD)" \
-          node examples/rgb-regtest/ts-run.ts
+          node regtest/rgb/ts-run.ts
       # run/ holds mnemonics, keys, preimages and swap credentials. Only the
       # sanitized report leaves the runner.
       - name: Upload the sanitized report
@@ -102,8 +102,8 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: rgb-regtest-ts-report
-          path: examples/rgb-regtest/run/ts-report.json
+          path: regtest/rgb/run/ts-report.json
           if-no-files-found: warn
       - name: Stop the regtest stack
         if: always()
-        run: examples/rgb-regtest/regtest.sh down
+        run: regtest/rgb/regtest.sh down

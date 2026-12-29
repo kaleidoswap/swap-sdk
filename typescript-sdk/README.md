@@ -862,7 +862,7 @@ caller inputs instead.
 
 See [the wallet adapter example](examples/advanced/rgb_htlc.ts) and
 [the RGB swap guide](../docs/rgb-swaps.md). The adapter is a coordination example;
-the [native regtest example](../examples/rgb-regtest/README.md) records actual RGB wallet validation.
+the [native regtest example](../regtest/rgb/README.md) records actual RGB wallet validation.
 
 Submarine BTC collateral is capped at 1000 sats by default, independently of
 `maxFee`/`max_fee`. The maker receives all of it on a successful claim. Choose

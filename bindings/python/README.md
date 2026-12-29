@@ -419,4 +419,4 @@ are cosmetic; pin a valid id from your trusted wallet or asset registry.
 
 [The adapter example](examples/advanced/rgb_htlc.py) demonstrates both spend directions.
 It requires an application-provided RGB wallet adapter. Actual RGB wallet validation
-is recorded in the [native regtest example](../../examples/rgb-regtest/README.md).
+is recorded in the [native regtest example](../../regtest/rgb/README.md).

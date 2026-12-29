@@ -50,10 +50,10 @@ accepts the example's single deterministic price source only with
 export RGB_MAKER_BIN=/absolute/path/to/maker/target/debug/kaleidoswap-maker
 export RGB_MAKER_REVISION=$(git -C /absolute/path/to/maker rev-parse HEAD)
 export MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST=true
-examples/rgb-regtest/regtest.sh up
+regtest/rgb/regtest.sh up
 MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
-cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- bootstrap
-cargo +1.96.0 run --manifest-path examples/rgb-regtest/Cargo.toml --locked -- run
+cargo +1.96.0 run --manifest-path regtest/rgb/Cargo.toml --locked -- bootstrap
+cargo +1.96.0 run --manifest-path regtest/rgb/Cargo.toml --locked -- run
 ```
 
 The reports name the commits a run used: rgb-lib's comes from this crate's
@@ -101,20 +101,20 @@ state, build the TypeScript package and the wallet bridge, then run:
 
 ```sh
 npm --prefix typescript-sdk run build
-cargo +1.96.0 build --manifest-path examples/rgb-regtest/Cargo.toml --locked
-examples/rgb-regtest/regtest.sh up
+cargo +1.96.0 build --manifest-path regtest/rgb/Cargo.toml --locked
+regtest/rgb/regtest.sh up
 MAKER_DATABASE__URL=postgres://postgres:postgres@127.0.0.1:25433/maker "$RGB_MAKER_BIN" --migrate
-examples/rgb-regtest/target/debug/rgb-sdk-regtest bootstrap
+regtest/rgb/target/debug/rgb-sdk-regtest bootstrap
 MAKER_PRICEFEED__ALLOW_SINGLE_SOURCE_REGTEST=true \
 RGB_MAKER_REVISION=$(git -C /absolute/path/to/maker rev-parse HEAD) \
 RGB_SDK_REVISION=$(git rev-parse HEAD) \
-node examples/rgb-regtest/ts-run.ts
+node regtest/rgb/ts-run.ts
 ```
 
 Node 22.18 or newer can execute the TypeScript source directly. Type checking:
 
 ```sh
-typescript-sdk/node_modules/.bin/tsc -p examples/rgb-regtest/tsconfig.json
+typescript-sdk/node_modules/.bin/tsc -p regtest/rgb/tsconfig.json
 ```
 
 The driver checks submarine success, a cancelled-invoice submarine refund,
@@ -134,7 +134,7 @@ stacks and separate archived `run/` directories.
 After validation, keep the maker and deterministic price feed available with:
 
 ```sh
-examples/rgb-regtest/target/debug/rgb-sdk-regtest serve
+regtest/rgb/target/debug/rgb-sdk-regtest serve
 ```
 
 This foreground supervisor shuts down the maker on Ctrl-C or SIGTERM. It
@@ -156,9 +156,9 @@ Stop the owned `serve` supervisor before opening the maker wallet for the
 first command, then restart it afterward:
 
 ```sh
-examples/rgb-regtest/target/debug/rgb-sdk-regtest audit-amounts
-examples/rgb-regtest/target/debug/rgb-sdk-regtest audit-lightning
-python3 examples/rgb-regtest/amount-audit.py
+regtest/rgb/target/debug/rgb-sdk-regtest audit-amounts
+regtest/rgb/target/debug/rgb-sdk-regtest audit-lightning
+python3 regtest/rgb/amount-audit.py
 ```
 
 `audit-amounts` reads the isolated PostgreSQL amount/fee snapshot through
@@ -206,7 +206,7 @@ preimages, credentials or proofs; only that report is suitable for sharing.
 After inspection:
 
 ```sh
-examples/rgb-regtest/regtest.sh down
+regtest/rgb/regtest.sh down
 ```
 
 This removes only the owned Compose project and its Docker volumes. It keeps
@@ -217,8 +217,8 @@ The live run is opt-in and is not part of ordinary SDK CI. Formatting and
 linting can be checked without starting services:
 
 ```sh
-cargo +1.96.0 fmt --manifest-path examples/rgb-regtest/Cargo.toml -- --check
-cargo +1.96.0 clippy --manifest-path examples/rgb-regtest/Cargo.toml --locked -- -D warnings
+cargo +1.96.0 fmt --manifest-path regtest/rgb/Cargo.toml -- --check
+cargo +1.96.0 clippy --manifest-path regtest/rgb/Cargo.toml --locked -- -D warnings
 ```
 
 ## Recorded validation
@@ -245,18 +245,18 @@ pinned by the wallet bridge at `4f6d77e59388bdffb7379e12f55faf01f0006da3`; the m
 Build the native components from the coordinated branches:
 
 ```sh
-cargo +1.96.0 build --manifest-path examples/rgb-regtest/Cargo.toml
+cargo +1.96.0 build --manifest-path regtest/rgb/Cargo.toml
 # In the companion maker checkout:
 # cargo +1.96.0 build -p maker-bin --bin kaleidoswap-maker --features ldk-server,rgb
 make wasm-pack-build
 cd typescript-sdk && npm run build && cd ..
-RGB_MAKER_BIN=/path/to/kaleidoswap-maker examples/rgb-regtest/target/debug/rgb-sdk-regtest serve
+RGB_MAKER_BIN=/path/to/kaleidoswap-maker regtest/rgb/target/debug/rgb-sdk-regtest serve
 ```
 
 With the supervisor running, in another terminal:
 
 ```sh
-node --experimental-strip-types examples/rgb-regtest/ts-coop-refund.ts
+node --experimental-strip-types regtest/rgb/ts-coop-refund.ts
 ```
 
 The test creates and locks a held-invoice submarine, rejects cooperation while

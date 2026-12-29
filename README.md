@@ -539,7 +539,7 @@ See [the RGB swap guide](docs/rgb-swaps.md),
 [Python bindings](bindings/python/README.md#usdt-rgb-swaps) and
 [TypeScript bindings](typescript-sdk/README.md#usdt-rgb-swaps). The
 `rgb_htlc` example of [each language](examples/README.md) demonstrates the wallet
-adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](examples/rgb-regtest/README.md).
+adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](regtest/rgb/README.md).
 
 ## On-chain BTC <-> USDT-RGB swaps
 
