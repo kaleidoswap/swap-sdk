@@ -518,97 +518,6 @@ settles on Mutinynet, so pair it with Mutinynet chain access
 encode addresses identically, so a mismatch raises no error and simply creates
 swaps on one chain while funding or watching another.
 
-## Pay-through
-
-`kaleidoswap/pay-through` is a small HTTP client for the maker's
-`POST /v2/swap/pay` and `GET /v2/swap/{id}`. It needs no WASM initialization.
-The maker must enable both `swap.pay_through_enabled` and
-`swap.pay_through_settle_first`. The caller pays the Lightning invoice from
-its own wallet. This is a custodial flow. The maker confirms receipt before
-sending to the address. A delayed or uncertain payout needs reconciliation
-by the maker. The payer cannot rely on a timeout to reverse the payment.
-
-```ts
-import { PayThroughClient } from "kaleidoswap/pay-through";
-
-const pay = new PayThroughClient({
-  makerUrl: "https://maker.signet.kaleidoswap.com/v2",
-});
-if (!(await pay.supportsIdempotency())) {
-  throw new Error("Maker does not advertise safe pay-through creation retries");
-}
-const request = {
-  destination: recipientAddress,
-  invoiceAmount: 100_000,
-};
-const idempotencyKey = crypto.randomUUID();
-// Persist the request, key, maker URL and partner attribution before sending.
-// A retry after a timeout or restart must load that same payment intent.
-const order = await pay.create(request, { idempotencyKey });
-// Persist order privately, then check expiry and current status before approval.
-if (order.expiresAt <= Math.floor(Date.now() / 1000))
-  throw new Error("Invoice expired");
-// Show order.invoice, order.payoutAsset, and order.payoutAmount for approval.
-// After the wallet explicitly pays order.invoice:
-const status = await pay.status(order.id);
-```
-
-The payer's Lightning payment remains held until the maker broadcasts the
-address payout. The address payout has no hash lock: the maker controls that
-leg. `transaction.mempool` reports broadcast, and `invoice.settled` reports
-settlement of the hold. Store `id` and `swapAuth` privately before paying the
-invoice.
-
-`create` refuses terms that differ from the request: another destination, a
-different `invoiceAmount`, less than the requested `payoutAmount`, or another
-`asset`. It also decodes the invoice and refuses one whose amount or payment
-hash differs from `invoiceAmount` and `paymentHash`. Amounts use safe JS
-integers, and a larger response is rejected rather than rounded.
-
-Requests time out after `timeoutMs` (30 s by default) and take an optional
-`signal`. `create(request, { idempotencyKey, signal })` sends the key as an
-`Idempotency-Key` header. The optional key must be a canonical UUIDv4 or 64
-hexadecimal characters; generate it with a CSPRNG, persist it before sending,
-and treat it as a bearer secret because replay can recover `swapAuth`.
-
-Call `await pay.supportsIdempotency()` **before the first create**, against the
-same maker deployment. It checks `/v2/version` for `pay_through_idempotency_v1`.
-A missing flag returns false. Older makers can silently ignore the key, so a
-successful create alone does not establish support. Transport errors propagate;
-stop rather than infer support. Mixed-version deployments must route the version
-check and all attempts to servers supporting the same capability.
-
-On a supporting maker, recover a lost response with the original persisted
-request, key, maker URL and partner authentication:
-
-```ts
-const recovered = await pay.create(request, { idempotencyKey });
-// Persist recovered privately. Check expiresAt and pay.status(recovered.id)
-// before showing its original invoice for approval.
-```
-
-Each `create` call makes one POST; the SDK never generates keys or retries
-automatically. On `PayThroughApiError.code === PAY_THROUGH_IDEMPOTENCY_IN_FLIGHT`,
-retry the identical request and key with bounded backoff (a few attempts over
-1–2 minutes). Persistent uncertainty requires operator reconciliation; stop
-and keep the intent. Never change keys while a timeout, `5xx`, or in-flight
-outcome remains unresolved, and never pay a second invoice to recover it.
-
-The subpath exports `PAY_THROUGH_IDEMPOTENCY_IN_FLIGHT`,
-`PAY_THROUGH_IDEMPOTENCY_MISMATCH`, `PAY_THROUGH_IDEMPOTENCY_SCOPE_MISMATCH`, and
-`PAY_THROUGH_IDEMPOTENCY_EXPIRED`. Unknown future codes remain strings on the
-error. Mismatch requires the original input; scope mismatch requires the original
-authentication. `409 idempotency_expired` means the original swap is expired or
-no longer awaiting payment: reconcile its saved ID/status and any payment.
-If the original intent is certainly expired **unpaid**, a new payment intent
-needs a new request and key. Never display an expired recovered invoice.
-
-Preflight rejection leaves a key unused. A known rollback plus confirmed invoice
-cancellation releases it for the same-key retry, including a rolling-budget
-`429`. Unknown mint/cancellation/commit outcomes remain reserved and do not expire
-automatically; a `4xx` alone does not authorize a new key. Without a key, a lost
-response leaves creation unknown and must not be retried blindly.
-
 ## Arkade Intents corridor
 
 `ARKD` in the maker's catalogue is bitcoin on Arkade, and it is not a
@@ -915,7 +824,7 @@ before and pass the keyed card's hash to the create.
 The partner fee comes only from the key. There is no per-request fee option,
 and the SDK sends no Boltz `extraFees`.
 
-The other entry points take the same key:
+The high-level API takes the same key:
 
 ```ts
 const kaleido = await createKaleidoSwap({
@@ -925,21 +834,13 @@ const kaleido = await createKaleidoSwap({
   apiKey: KALEIDOSWAP_PARTNER_KEY,
 });
 // quote.fees: { maker, miner, partner }
-
-new PayThroughClient({
-  makerUrl,
-  lightningNetwork,
-  apiKey: KALEIDOSWAP_PARTNER_KEY,
-});
-// created.fees: { protocol, network, swap, partner }
 ```
 
 **What the maker answered.** A key the maker does not recognise — unknown,
 revoked, or for the other environment — is not an error: the maker answers with
 the public price and creates the swap unattributed, so an app with a rotated
-key keeps swapping. `client.lastAttribution` (and `kaleido.lastAttribution`,
-`payThrough.lastAttribution`, a pay-through create's `attribution`) is what the
-maker answered in `X-Kaleido-Attribution`: `"api_key"` when it priced or stored
+key keeps swapping. `client.lastAttribution` (and `kaleido.lastAttribution`) is
+what the maker answered in `X-Kaleido-Attribution`: `"api_key"` when it priced or stored
 the request for the key's partner, `"none"` when it did not recognise the key.
 A page on another origin can read it only where the maker's edge exposes the
 header.

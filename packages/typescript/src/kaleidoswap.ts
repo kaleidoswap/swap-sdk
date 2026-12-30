@@ -228,8 +228,7 @@ export interface SwapTerms {
 export interface SwapRequest extends SwapTerms, StartOptions {}
 
 /** The wire a quote rides on. Informational; the caller never picks one. */
-export type Protocol =
-  "boltz-submarine" | "boltz-reverse" | "arkade-rfq" | "pay-through";
+export type Protocol = "boltz-submarine" | "boltz-reverse" | "arkade-rfq";
 
 export interface Quote {
   kind: "quote";

@@ -285,7 +285,7 @@ const client = createKaleidoMakerClient({
 
 Every maker route is available on the result — it is the ordinary client plus
 a key, not a second API. The high-level `KaleidoSwap` takes the same key as its
-`api_key` / `apiKey` option, and the TypeScript `PayThroughClient` as `apiKey`.
+`api_key` / `apiKey` option.
 
 ### Send the key on prices and creates alike
 
@@ -301,21 +301,19 @@ separately:
 | Pair cards | `fees.partnerPercentage` (Rust `partner_percentage`), the partner's part of `percentage`; absent for anonymous callers |
 | Submarine pair cards | `fees.hopPartnerPercentage` (Rust `hop_partner_percentage`), what replaces `partnerPercentage` when the swap pays the invoice of a reverse swap created on the same maker with the same key; absent when the maker publishes no such rate |
 | `KaleidoSwap` quotes | `fees.partner`, next to `fees.maker` and `fees.miner`; `fromAmount − toAmount = maker + partner + miner` |
-| Pay-through creates | `fees.partner`, next to `fees.swap`; `0` without a partner fee |
 
 ### What the maker answered
 
 A key the maker does not recognise — unknown, revoked, or for the other
-environment — is not an error. The maker answers with the public price, creates
-the swap unattributed, and says so in `X-Kaleido-Attribution: none`, so an app
-with a rotated key keeps swapping. The SDK returns that answer as data:
-`last_attribution()` on the Rust, Python and React Native clients and on
-`KaleidoSwap`, `lastAttribution` on the TypeScript clients, and `attribution`
-on a pay-through create. `"api_key"` means the maker priced or stored the
-request for the key's partner. In a browser the maker's edge must expose the
-header for it to be readable. The last-attribution getters describe the latest
-response seen by the client. Concurrent calls share that value. For a specific
-pay-through create, read the attribution on its returned result.
+environment — is not an error. The maker answers with the public price,
+creates the swap unattributed, and says so in `X-Kaleido-Attribution: none`,
+so an app with a rotated key keeps swapping. The SDK returns that answer as
+data: `last_attribution()` on the Rust, Python and React Native clients and on
+`KaleidoSwap`, and `lastAttribution` on the TypeScript clients. `"api_key"`
+means the maker priced or stored the request for the key's partner. In a
+browser the maker's edge must expose the header for it to be readable. The
+last-attribution getters describe the latest response seen by the client.
+Concurrent calls share that value.
 
 The key authorizes nothing: no claim, no refund, no fund movement and no panel
 access. The per-swap `swapAuth` credential the maker returns on create is what

@@ -13069,8 +13069,6 @@ class Protocol(enum.Enum):
 
     ARKADE_RFQ = 2
 
-    PAY_THROUGH = 3
-
 
 class _UniffiConverterTypeProtocol(_UniffiConverterRustBuffer):
     @staticmethod
@@ -13082,8 +13080,6 @@ class _UniffiConverterTypeProtocol(_UniffiConverterRustBuffer):
             return Protocol.BOLTZ_REVERSE
         if variant == 3:
             return Protocol.ARKADE_RFQ
-        if variant == 4:
-            return Protocol.PAY_THROUGH
         raise InternalError("Raw enum value doesn't match any cases")
 
     @staticmethod
@@ -13093,8 +13089,6 @@ class _UniffiConverterTypeProtocol(_UniffiConverterRustBuffer):
         if value == Protocol.BOLTZ_REVERSE:
             return
         if value == Protocol.ARKADE_RFQ:
-            return
-        if value == Protocol.PAY_THROUGH:
             return
         raise ValueError(value)
 
@@ -13106,8 +13100,6 @@ class _UniffiConverterTypeProtocol(_UniffiConverterRustBuffer):
             buf.write_i32(2)
         if value == Protocol.ARKADE_RFQ:
             buf.write_i32(3)
-        if value == Protocol.PAY_THROUGH:
-            buf.write_i32(4)
 
 
 class QuoteRefusalReason(enum.Enum):

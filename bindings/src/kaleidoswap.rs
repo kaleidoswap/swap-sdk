@@ -49,7 +49,6 @@ pub enum Protocol {
     BoltzSubmarine,
     BoltzReverse,
     ArkadeRfq,
-    PayThrough,
 }
 
 #[uniffi::remote(Enum)]
