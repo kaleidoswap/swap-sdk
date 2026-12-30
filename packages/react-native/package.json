@@ -148,8 +148,8 @@
     ]
   },
   "overrides": {
-    "glob@10": {
-      "minimatch": "^11.0.30"
+    "react-native-builder-bob": {
+      "glob": "^14.0.9"
     }
   }
 }
