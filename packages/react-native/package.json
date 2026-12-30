@@ -146,5 +146,10 @@
         }
       ]
     ]
+  },
+  "overrides": {
+    "react-native-builder-bob": {
+      "glob": "^14.0.9"
+    }
   }
 }
