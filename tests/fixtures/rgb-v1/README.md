@@ -40,7 +40,7 @@ BITCOIND_SKIP_DOWNLOAD=1 ELEMENTSD_SKIP_DOWNLOAD=1 cargo test --test rgb_contrac
 
 The maker keeps the same JSON files and tests against them. A recapture has to
 update both copies. The separate
-[native regtest example](../../../examples/rgb-regtest/README.md) validates real
+[native regtest example](../../../regtest/rgb/README.md) validates real
 wallets, issued assets, RGB coloring/consignments and spends; its
-[sanitized run report](../../../examples/rgb-regtest/validation-report.json)
+[sanitized run report](../../../regtest/rgb/validation-report.json)
 records a successful Phase 4 run.

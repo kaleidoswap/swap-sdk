@@ -78,7 +78,7 @@ async fn run(mnemonic: &str, liquid_address: String) -> anyhow::Result<()> {
 ```
 
 Runnable versions: [`examples/simple/`](examples/README.md). The same flow in
-[Python](bindings/python/README.md), [TypeScript](typescript-sdk/README.md) and
+[Python](packages/python/README.md), [TypeScript](packages/typescript/README.md) and
 [React Native](packages/react-native/README.md#quickstart-kaleidoswap).
 
 ### Routes
@@ -210,15 +210,14 @@ are a `Refusal` whose message names where they live.
 The same surface is `KaleidoSwap` in Python and React Native (the store and
 signer are classes you subclass) and `createKaleidoSwap` in TypeScript (plain
 objects). Every binding's examples come in two folders: `simple/` for this
-surface and `advanced/` for the engine underneath, each with a submarine and a
-reverse swap: [`examples/`](examples/README.md) (Rust),
-[`bindings/python/examples/`](bindings/python/README.md#examples) and
-[`typescript-sdk/examples/`](typescript-sdk/examples/README.md). React Native
-has the `simple/` ones in
-[`packages/react-native/examples/`](packages/react-native/examples/README.md).
+surface and `advanced/` for the engine underneath, with the same examples under
+the same names: [Rust](examples/README.md),
+[Python](packages/python/examples/README.md),
+[TypeScript](packages/typescript/examples/README.md) and
+[React Native](packages/react-native/examples/README.md).
 Each binding's README documents this surface in its own syntax:
-[Python](bindings/python/README.md#high-level-api-kaleidoswap),
-[TypeScript](typescript-sdk/README.md#high-level-api-createkaleidoswap) and
+[Python](packages/python/README.md#high-level-api-kaleidoswap),
+[TypeScript](packages/typescript/README.md#high-level-api-createkaleidoswap) and
 [React Native](packages/react-native/README.md#high-level-api-kaleidoswap). In Python:
 
 ```python
@@ -254,7 +253,7 @@ The partner fee comes only from the key. There is no per-request fee field, and
 the SDK sends no Boltz `extraFees`.
 
 ```rust
-use kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
+use kaleidoswap::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 
 const KALEIDOSWAP_PARTNER_KEY: &str = "kld_live_…";
 
@@ -339,11 +338,15 @@ rejected locally.
 | Path | What it is |
 |---|---|
 | `src/` | The swap engine (Boltz protocol): scripts, MuSig2, tx construction, key/preimage derivation, Esplora/Electrum chain access |
-| `bindings/` | [UniFFI](https://mozilla.github.io/uniffi-rs/) bindings — Python today, and the crate every native target is generated from |
+| `bindings/` | [UniFFI](https://mozilla.github.io/uniffi-rs/) crate that Python, React Native and any other native target are generated from |
 | `bindings-wasm/` | wasm-bindgen bindings for the browser — same swap surface, 64-bit integers cross as `BigInt` |
-| `typescript-sdk/` | TypeScript SDK (`kaleidoswap`) wrapping the wasm package with hand-written types |
+| `packages/python/` | Python package (`kaleidoswap`): the generated UniFFI module plus its packaging |
+| `packages/typescript/` | TypeScript SDK (`kaleidoswap`) wrapping the wasm package with hand-written types |
 | `packages/react-native/` | React Native SDK (`kaleidoswap-react-native`) — a turbo module over the UniFFI crate, because Hermes has no `WebAssembly` |
 | `macros/` | Proc-macros (wasm-compatible `async_trait`, cross-target `test_all`) |
+| `examples/` | Rust examples, plus manual probes in `examples/probes/`; each package has the same `simple/` and `advanced/` set |
+| `regtest/` | Local test stacks: the Boltz one, and the RGB harness in `regtest/rgb/` |
+| `scripts/` | Release tooling in `release/`, parity and compatibility checks in `checks/` |
 
 ## Installation and supported runtimes
 
@@ -383,7 +386,7 @@ repository-pinned tool inputs and rejects any drift.
 The six swap create/status/restore methods use public TypeScript DTOs generated
 from the Rust types with pinned `ts-rs`. Their declarations are embedded in the
 WASM package, so Node, browser and raw WASM consumers share the same signatures.
-See [the TypeScript guide](typescript-sdk/README.md#swap-dto-generation-and-maker-schema-checks)
+See [the TypeScript guide](packages/typescript/README.md#swap-dto-generation-and-maker-schema-checks)
 for maker schema compatibility checks and snapshot updates.
 
 ## Rebuild scripts after swap recovery
@@ -432,9 +435,9 @@ Native bindings expose the same core constructor as
 ## Bindings
 
 - **Python (UniFFI):** see [`bindings/`](bindings/README.md). Build with
-  `cd bindings && make build-debug`; examples in `bindings/python/examples/simple/` and `advanced/`.
+  `cd bindings && make build-debug`; examples in `packages/python/examples/simple/` and `advanced/`.
 - **Browser/TypeScript (wasm):** `make wasm-pack-build` builds the wasm package
-  and vendors it into `typescript-sdk/`. See `typescript-sdk/src/index.ts` for
+  and vendors it into `packages/typescript/`. See `packages/typescript/src/index.ts` for
   the typed surface (`SwapClient`, `SwapScript`, `SwapMasterKey`,
   `SwapWsApi`).
 - **React Native (UniFFI):** see
@@ -509,8 +512,8 @@ registry or deployment authority.
 
 ## L-USDT examples
 
-Executable Rust examples for the complete L-USDT/BTC pair workflow are in
-[`examples/`](examples/README.md):
+Every language has `lusdt_submarine` and `lusdt_reverse` examples for the complete
+L-USDT/BTC workflow. In [Rust](examples/README.md):
 
 ```bash
 cargo run --example lusdt_submarine
@@ -537,16 +540,15 @@ rgb-lib wallet transfers the asset, validates consignments, funds fees if needed
 colors the PSBT and completes its wallet operation after broadcast.
 
 See [the RGB swap guide](docs/rgb-swaps.md),
-[Python bindings](bindings/python/README.md#usdt-rgb-swaps) and
-[TypeScript bindings](typescript-sdk/README.md#usdt-rgb-swaps). The
-[Python](bindings/python/examples/advanced/rgb_spend.py) and
-[TypeScript](typescript-sdk/examples/advanced/05-rgb-spend.ts) examples demonstrate the
-wallet adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](examples/rgb-regtest/README.md).
+[Python bindings](packages/python/README.md#usdt-rgb-swaps) and
+[TypeScript bindings](packages/typescript/README.md#usdt-rgb-swaps). The
+`rgb_htlc` example of [each language](examples/README.md) demonstrates the wallet
+adapter boundary. Live rgb-lib regtest validation is recorded in [the native example](regtest/rgb/README.md).
 
-## Atomic BTC <-> USDT-RGB swaps on L1
+## On-chain BTC <-> USDT-RGB swaps
 
-The maker also serves single-transaction atomic swaps between on-chain BTC and
-USDT-RGB (`BTC@L1/USDT-RGB@L1`, `USDT-RGB@L1/BTC@L1`) over `/v2/swap/atomic/*`. These are
+The maker also swaps on-chain BTC and USDT-RGB (`BTC@L1/USDT-RGB@L1`,
+`USDT-RGB@L1/BTC@L1`) in a single transaction, over `/v2/swap/atomic/*`. These are
 not Boltz chain swaps: one transaction moves both legs, with no HTLC, no
 timelock and no refund. Either it confirms and both sides are paid, or it never
 reaches the chain.
@@ -569,34 +571,35 @@ JSON:
    means settled).
 
 ```ts
-import { AtomicSwaps, ATOMIC_BTC_TO_USDT_RGB, SwapClient, init } from "kaleidoswap";
+import { RgbOnchainSwaps, RGB_ONCHAIN_BTC_TO_USDT_RGB, SwapClient, init } from "kaleidoswap";
 
 await init();
-const atomic = new AtomicSwaps(new SwapClient(makerUrl));
+const onchain = new RgbOnchainSwaps(new SwapClient(makerUrl));
 
-const quote = await atomic.quote(
-  { pair: ATOMIC_BTC_TO_USDT_RGB, amount: 100_000n, direction: "from" },
+const quote = await onchain.quote(
+  { pair: RGB_ONCHAIN_BTC_TO_USDT_RGB, amount: 100_000n, direction: "from" },
   { assetId, bitcoinNetwork: "Regtest", maxNetworkFeeSat: 10_000n, minToAmount },
 );
 // wallet: accept_swap_offer(quote.offer) -> requestJson
-const { proposal } = await atomic.request(quote.id, requestJson, walletOutpoints);
+const { proposal } = await onchain.request(quote.id, requestJson, walletOutpoints);
 // wallet: complete_swap_proposal(proposal) -> completionJson
-const { txid } = await atomic.complete(quote.id, completionJson);
-const final = await atomic.track(quote.id);
+const { txid } = await onchain.complete(quote.id, completionJson);
+const final = await onchain.track(quote.id);
 ```
 
 Amounts are in base units (sats, or USDT-RGB's 6-decimal units), not the pair
 card's display units. `maxServiceFee` only bounds the fee the maker declares,
 so set `minToAmount` (or `maxFromAmount` for a `to` quote) to bound the price.
 
-The same flow is `kaleidoswap::atomic` with
-`BoltzApiClientV2::atomic_pairs` / `atomic_quote` / `atomic_request` /
-`atomic_complete` / `atomic_swap` in Rust, and `SwapClient.get_atomic_pairs` /
-`atomic_quote` / `atomic_request` / `atomic_complete` / `get_atomic_swap` in
-Python. The full walkthrough is
-[`typescript-sdk/examples/advanced/06-atomic.ts`](typescript-sdk/examples/advanced/06-atomic.ts).
+The same flow is `rgb_onchain_pairs` / `rgb_onchain_quote` /
+`rgb_onchain_request` / `rgb_onchain_complete` / `rgb_onchain_swap` on
+`BoltzApiClientV2` in Rust (types in `kaleidoswap::rgb::onchain`) and on
+`SwapClient` in Python and React Native, where the methods are camel case.
+Before 0.21.0 these were named `atomic`; the old names still work and are
+deprecated. The full walkthrough is the `rgb_onchain` example of
+[each language](examples/README.md).
 Wallets need an rgb-lib with kaleidoswap/rgb-lib#18. The live signet maker
-ships atomic pairs disabled; use a regtest maker.
+ships these pairs disabled; use a regtest maker.
 
 ---
 

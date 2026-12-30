@@ -3,7 +3,7 @@
 //
 // Async reqwest + serde DTOs. The create, status and restore DTOs are typed from
 // their Rust definitions (`swap_types.ts`); the rest cross as untyped objects.
-// The corridor and atomic methods of the client live in their own modules.
+// The corridor and on-chain RGB methods of the client live in their own modules.
 // ============================================================================
 
 use crate::convert::*;
@@ -14,8 +14,8 @@ use ::kaleidoswap::boltz::{
     CreateChainResponse, CreateReverseRequest, CreateReverseResponse, CreateSubmarineRequest,
     CreateSubmarineResponse, SwapStatus,
 };
-use ::kaleidoswap::kaleido::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 use ::kaleidoswap::network::{Chain, Currency};
+use ::kaleidoswap::partner::{ApiKey, KaleidoMakerClient, KaleidoMakerClientOptions};
 use ::kaleidoswap::swaps::magic_routing;
 use ::kaleidoswap::swaps::rgb::{RgbCooperativeRefundRequest, RgbLockConsignment};
 use ::kaleidoswap::swaps::CreatePins;

@@ -42,7 +42,7 @@ env:
   MATURIN_VERSION: "1.14.1"
   NODE_VERSION: "22.23.1"
   NPM_PUBLISH_ENABLED: ${{ vars.NPM_PUBLISH_ENABLED || 'false' }}
-  # Read from the environment by scripts/check_registry_availability.py, which
+  # Read from the environment by scripts/release/check_registry_availability.py, which
   # requires it to be explicitly true or false. It has no textual reference in
   # this file, so do not mistake it for a dead declaration. Mirrors the
   # production flag so a rehearsal validates the same configuration a real
@@ -94,7 +94,7 @@ jobs:
             # Only a rehearsal may derive its tag; a real release must be told
             # the tag it was triggered by.
             test "${REHEARSAL}" = "true"
-            intended_tag="v$(python3 scripts/release_version.py current)"
+            intended_tag="v$(python3 scripts/release/release_version.py current)"
           fi
 
           effective_tag="${intended_tag}"
@@ -110,11 +110,11 @@ jobs:
           fi
 
           if [ "${REHEARSAL}" = "true" ]; then
-            python3 scripts/validate_release_ref.py --rehearsal \
+            python3 scripts/release/validate_release_ref.py --rehearsal \
               "${effective_tag}" "${GITHUB_SHA}" origin/trunk
           else
             test "${REHEARSAL_FAILURE_CASE}" = "none"
-            python3 scripts/validate_release_ref.py \
+            python3 scripts/release/validate_release_ref.py \
               "${effective_tag}" "${GITHUB_SHA}" origin/trunk
           fi
           commit="$(git rev-parse "${GITHUB_SHA}^{commit}")"
@@ -129,10 +129,10 @@ jobs:
           # A rehearsal builds a commit whose checks are still running, so it
           # only proves the API is readable, against the trunk tip.
           if [ "${REHEARSAL}" = "true" ]; then
-            python3 scripts/check_commit_checks.py --report-only \
+            python3 scripts/release/check_commit_checks.py --report-only \
               "$(git rev-parse origin/trunk)"
           else
-            python3 scripts/check_commit_checks.py \
+            python3 scripts/release/check_commit_checks.py \
               "${{ steps.release.outputs.commit }}"
           fi
       - name: Verify registry availability and publisher configuration
@@ -141,10 +141,10 @@ jobs:
           # after v0.1.0 ships, that would fail on every later pull request.
           # Only the tag path — which is about to occupy the version — checks it.
           if [ "${REHEARSAL}" = "true" ]; then
-            python3 scripts/check_registry_availability.py \
+            python3 scripts/release/check_registry_availability.py \
               "${{ steps.release.outputs.version }}" --flags-only
           else
-            python3 scripts/check_registry_availability.py \
+            python3 scripts/release/check_registry_availability.py \
               "${{ steps.release.outputs.version }}"
           fi
 
@@ -192,7 +192,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Build manylinux wheel
@@ -207,22 +207,22 @@ jobs:
           maturin-version: v${{ env.MATURIN_VERSION }}
           rust-toolchain: ${{ env.RUST_VERSION }}
           target: ${{ matrix.target }}
-          working-directory: bindings/python
+          working-directory: packages/python
       - name: Inspect wheel contents and platform tag
         run: >-
-          python bindings/python/scripts/inspect_artifacts.py
-          --wheel-only bindings/python/dist
+          python packages/python/scripts/inspect_artifacts.py
+          --wheel-only packages/python/dist
       - name: Install exact wheel in a clean environment
         if: ${{ !matrix.cross }}
         run: >-
-          python bindings/python/scripts/smoke_artifact.py
-          wheel --dist bindings/python/dist
+          python packages/python/scripts/smoke_artifact.py
+          wheel --dist packages/python/dist
       - name: Upload exact wheel
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: error
           name: release-build-python-wheel-${{ matrix.name }}
-          path: bindings/python/dist/*.whl
+          path: packages/python/dist/*.whl
           retention-days: 7
 
   # The cross-compiled arm64 wheel cannot be imported where it is built, so
@@ -249,11 +249,11 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: release-build-python-wheel-macos-aarch64
-          path: bindings/python/dist
+          path: packages/python/dist
       - name: Install exact wheel in a clean environment
         run: >-
-          python bindings/python/scripts/smoke_artifact.py
-          wheel --dist bindings/python/dist
+          python packages/python/scripts/smoke_artifact.py
+          wheel --dist packages/python/dist
 
   python-sdist:
     name: Release Python sdist
@@ -270,7 +270,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Build source distribution
@@ -287,7 +287,7 @@ jobs:
         with:
           if-no-files-found: error
           name: release-build-python-sdist
-          path: bindings/python/dist/*.tar.gz
+          path: packages/python/dist/*.tar.gz
           retention-days: 7
 
   # The Android half of the React Native package. It needs no Apple
@@ -372,7 +372,7 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           cache: npm
-          cache-dependency-path: typescript-sdk/package-lock.json
+          cache-dependency-path: packages/typescript/package-lock.json
           node-version: ${{ env.NODE_VERSION }}
       - name: Set up pinned Rust
         run: |
@@ -381,12 +381,12 @@ jobs:
       - name: Install pinned wasm-pack
         run: cargo install wasm-pack --version "${WASM_PACK_VERSION}" --locked
       - name: Install locked TypeScript dependencies
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build fresh WASM bindings
         run: make wasm-pack-build
       - name: Validate TypeScript package
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: |
           npm run typecheck
           npm run lint
@@ -394,21 +394,21 @@ jobs:
           npm test
           npm audit --omit=dev
       - name: Build exact npm tarball
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: |
           mkdir release-dist
           npm pack --json --pack-destination release-dist
       - name: Install exact npm tarball in a clean consumer
         if: ${{ !(inputs.rehearsal && inputs.failure_case == 'npm-smoke') }}
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: node scripts/smoke-package.mjs release-dist/*.tgz
       - name: Install exact npm tarball in a clean browser consumer
         if: ${{ !(inputs.rehearsal && inputs.failure_case == 'npm-smoke') }}
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: node scripts/smoke-browser-package.mjs release-dist/*.tgz
       - name: Exercise a deliberate npm smoke failure
         if: ${{ inputs.rehearsal && inputs.failure_case == 'npm-smoke' }}
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: |
           truncate --size 0 release-dist/*.tgz
           node scripts/smoke-package.mjs release-dist/*.tgz
@@ -417,7 +417,7 @@ jobs:
         with:
           if-no-files-found: error
           name: release-build-npm-package
-          path: typescript-sdk/release-dist/*.tgz
+          path: packages/typescript/release-dist/*.tgz
           retention-days: 7
 
   release-ready:
@@ -441,7 +441,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          cache-dependency-glob: bindings/python/uv.lock
+          cache-dependency-glob: packages/python/uv.lock
           enable-cache: true
           version: ${{ env.UV_VERSION }}
       - name: Set up Node
@@ -458,10 +458,10 @@ jobs:
         if: ${{ inputs.rehearsal && inputs.failure_case == 'missing-wheel' }}
         run: rm release-artifacts/*win_amd64.whl
       - name: Inspect Python archives
-        run: python3 bindings/python/scripts/inspect_artifacts.py release-artifacts
+        run: python3 packages/python/scripts/inspect_artifacts.py release-artifacts
       - name: Validate inventory and create SHA256SUMS and release.spdx.json
         run: >-
-          python3 scripts/assemble_release.py release-artifacts
+          python3 scripts/release/assemble_release.py release-artifacts
           --version "${{ needs.preflight.outputs.version }}"
           --tag "${{ needs.preflight.outputs.tag }}"
           --commit "${{ needs.preflight.outputs.commit }}"
@@ -469,22 +469,22 @@ jobs:
         run: |
           mkdir wheel-smoke
           cp release-artifacts/*manylinux*_x86_64.whl wheel-smoke/
-          python3 bindings/python/scripts/smoke_artifact.py wheel --dist wheel-smoke
+          python3 packages/python/scripts/smoke_artifact.py wheel --dist wheel-smoke
       - name: Rebuild and clean-install exact source distribution
         run: |
           mkdir sdist-smoke
           cp release-artifacts/*.tar.gz sdist-smoke/
-          python3 bindings/python/scripts/smoke_artifact.py sdist --dist sdist-smoke
+          python3 packages/python/scripts/smoke_artifact.py sdist --dist sdist-smoke
       - name: Install locked tooling for npm consumer type checks
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: npm ci --ignore-scripts --no-audit --no-fund
       # By name: the bundle holds two npm tarballs and each smoke test takes
       # exactly one.
       - name: Clean-install exact npm tarball
-        working-directory: typescript-sdk
+        working-directory: packages/typescript
         run: >-
           node scripts/smoke-package.mjs
-          "../release-artifacts/kaleidoswap-${{ needs.preflight.outputs.version }}.tgz"
+          "../../release-artifacts/kaleidoswap-${{ needs.preflight.outputs.version }}.tgz"
       - name: Clean-install exact React Native npm tarball
         working-directory: packages/react-native
         run: >-
@@ -517,7 +517,7 @@ jobs:
           path: release-artifacts
       - name: Verify checksums, manifest, SBOM, and intended release assets
         run: >-
-          python3 scripts/verify_release_bundle.py release-artifacts
+          python3 scripts/release/verify_release_bundle.py release-artifacts
           --version "${{ needs.preflight.outputs.version }}"
           --tag "${{ needs.preflight.outputs.tag }}"
           --commit "${{ needs.preflight.outputs.commit }}"
@@ -526,8 +526,8 @@ jobs:
           # Counts come from the module that enforces them, so adding a wheel
           # target cannot leave this summary quietly wrong. Kept on one line:
           # an indented block scalar cannot contain column-0 Python.
-          packages="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_metadata as m; print(m.PACKAGE_COUNT)')"
-          assets="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_metadata as m; print(m.RELEASE_ASSET_COUNT)')"
+          packages="$(python3 -c 'import sys; sys.path.insert(0, "scripts/release"); import release_metadata as m; print(m.PACKAGE_COUNT)')"
+          assets="$(python3 -c 'import sys; sys.path.insert(0, "scripts/release"); import release_metadata as m; print(m.RELEASE_ASSET_COUNT)')"
           {
             echo "## Release rehearsal passed"
             echo

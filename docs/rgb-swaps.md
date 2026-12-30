@@ -10,7 +10,7 @@ the maker's Boltz-v2 HTLC swaps:
   hold invoice is accepted, the taker claims through the claim leaf (which
   reveals the preimage), and the maker settles the hold.
 
-The atomic PSBT swap (`/v2/swap/atomic`) is a different protocol and is not
+The on-chain BTC <-> USDT-RGB swap (`rgb::onchain`, `/v2/swap/atomic`) is a different protocol and is not
 covered here.
 
 ## The SDK/wallet boundary

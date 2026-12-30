@@ -29,7 +29,7 @@ not necessarily part of this SDK.
 ### Changed
 
 - `bindings-wasm` is split into the modules the `bindings` crate uses
-  (`boltz`, `corridor`, `atomic`, `lnurl`, `network`, `swap`, `util`,
+  (`boltz`, `corridor`, `rgb_onchain`, `lnurl`, `network`, `swap`, `util`,
   `kaleidoswap`), plus `convert` for values and errors crossing into JS. The
   generated JavaScript and TypeScript API is unchanged.
 - Every binding creates swaps through those shared Rust methods instead of its
@@ -37,6 +37,50 @@ not necessarily part of this SDK.
   reverse swap that sets both `invoiceAmount` and `onchainAmount`, or neither
   and no `invoice`, before contacting the maker. Python and React Native make
   that check before looking up the accepted pair card rather than after.
+- The on-chain BTC <-> USDT-RGB swaps are named `rgb_onchain` instead of
+  `atomic`, in every language: every swap in this SDK is atomic, so the old name
+  did not say which kind these are. Rust: `kaleidoswap::rgb::onchain`, beside the
+  RGB HTLC swaps in `kaleidoswap::rgb::htlc` (whose old paths in `swaps::rgb` are
+  unchanged). TypeScript: `RgbOnchainSwaps`, `RGB_ONCHAIN_BTC_TO_USDT_RGB` and
+  `RgbOnchain*` types. Python and React Native: `SwapClient.rgb_onchain_pairs`,
+  `rgb_onchain_quote`, `rgb_onchain_request`, `rgb_onchain_complete` and
+  `rgb_onchain_swap`, with `RgbOnchain*` types. The maker's routes, pair ids and
+  JSON are the same. Refusal messages now say "on-chain RGB" where they said
+  "atomic"; match on the error code, not the text.
+- Every language has the same examples, under the same names, with the same
+  settings and signet as the default network. Added: `pairs`, `chain`, `rgb_htlc`
+  and `rgb_onchain` in Rust; `pairs`, `lusdt_submarine`, `lusdt_reverse` and
+  `rgb_onchain` in Python; `chain`, `lusdt_submarine` and `lusdt_reverse` in
+  TypeScript; all of `advanced/` in React Native. The Python ones no longer
+  prompt or use throwaway keys. The TypeScript `reverse` pays on-chain BTC, and
+  its `submarine` refunds in the same run instead of through `--refund`. Files
+  lose their numbers (`01-pairs.ts` is `pairs.ts`), `corridor_quote` is `corridor`
+  and `rgb_spend` is `rgb_htlc`. `make check-binding-parity` fails when the sets
+  differ.
+- Repository layout, with no change to any package: the RGB regtest harness moved
+  from `examples/rgb-regtest` to `regtest/rgb`; the manual probes `signet_smoke`,
+  `kaleido_attribution_probe` and `multiout_battletest` moved to
+  `examples/probes`, and still run by the same name; `scripts/` is split into
+  `scripts/release` and `scripts/checks`; the React Native example helper
+  `simple/kaleido.ts` is `simple/common.ts`.
+- The TypeScript package's source moved from `typescript-sdk` to
+  `packages/typescript`, beside `packages/react-native`. The published npm
+  package is unchanged.
+- Rust: the partner key and attribution types are in `kaleidoswap::partner`
+  instead of `kaleidoswap::kaleido`, which read like the high-level
+  `kaleidoswap::kaleidoswap`. The old path still works and is deprecated.
+- Rust internals: the high-level API is split into one file per concern under
+  `src/swaps/kaleidoswap/`, and what this SDK adds to upstream's `boltz.rs` is
+  in modules under `src/swaps/boltz/`. Every public path is unchanged.
+- The Python package's source moved from `bindings/python` to `packages/python`.
+  The published wheel and import names are unchanged.
+
+### Deprecated
+
+- Every `atomic` name above: `kaleidoswap::atomic`, `BoltzApiClientV2::atomic_*`,
+  `AtomicSwaps`, `ATOMIC_*`, `Atomic*`, and the `atomic*` methods of `SwapClient`
+  (`get_atomic_pairs` and `get_atomic_swap` in Python). They still work and
+  forward to the new ones. Python raises a `DeprecationWarning`.
 
 ### Changed — documentation
 
