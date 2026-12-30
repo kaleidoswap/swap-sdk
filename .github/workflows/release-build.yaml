@@ -526,8 +526,8 @@ jobs:
           # Counts come from the module that enforces them, so adding a wheel
           # target cannot leave this summary quietly wrong. Kept on one line:
           # an indented block scalar cannot contain column-0 Python.
-          packages="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_metadata as m; print(m.PACKAGE_COUNT)')"
-          assets="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_metadata as m; print(m.RELEASE_ASSET_COUNT)')"
+          packages="$(python3 -c 'import sys; sys.path.insert(0, "scripts/release"); import release_metadata as m; print(m.PACKAGE_COUNT)')"
+          assets="$(python3 -c 'import sys; sys.path.insert(0, "scripts/release"); import release_metadata as m; print(m.RELEASE_ASSET_COUNT)')"
           {
             echo "## Release rehearsal passed"
             echo
