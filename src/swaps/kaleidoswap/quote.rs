@@ -34,7 +34,6 @@ pub enum Protocol {
     BoltzSubmarine,
     BoltzReverse,
     ArkadeRfq,
-    PayThrough,
 }
 
 /// What a quote charges, in the pay side's smallest unit.

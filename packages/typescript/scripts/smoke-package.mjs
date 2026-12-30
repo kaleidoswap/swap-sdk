@@ -25,8 +25,6 @@ const requiredPaths = [
   "dist/index.node.js",
   "dist/arkade/index.d.ts",
   "dist/arkade/index.js",
-  "dist/pay-through.d.ts",
-  "dist/pay-through.js",
   "dist/chain-data.d.ts",
   "dist/chain-data.js",
   "package.json",
@@ -174,18 +172,6 @@ try {
       );
     }
   }
-
-  // ./pay-through has no WASM and no peer deps, so it is imported, not just
-  // resolved.
-  execFileSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      'const m = await import("kaleidoswap/pay-through"); if (typeof m.PayThroughClient !== "function") throw new Error("./pay-through does not export PayThroughClient");',
-    ],
-    { cwd: consumerRoot, stdio: "inherit" },
-  );
 
   writeFileSync(
     join(consumerRoot, "smoke.mjs"),

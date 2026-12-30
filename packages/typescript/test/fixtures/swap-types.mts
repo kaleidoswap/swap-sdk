@@ -94,7 +94,7 @@ const stringAmount: CreateReverseRequest = {
 // @ts-expect-error Response amounts are BigInt, not Number.
 const roundedAmount: number = subResponse.expectedAmount;
 // @ts-expect-error Restore type is a real discriminator, not an arbitrary string.
-const wrongKind: SwapRestoreResponse["type"] = "pay-through";
+const wrongKind: SwapRestoreResponse["type"] = "payment";
 // @ts-expect-error Unknown audit data must be narrowed before accessing fields.
 status.events?.[0]?.data.attempt;
 // @ts-expect-error Invalid payload must fail even through the raw WASM class.

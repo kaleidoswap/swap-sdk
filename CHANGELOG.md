@@ -14,6 +14,24 @@ not necessarily part of this SDK.
 
 ## [Unreleased]
 
+### BREAKING — Removed: the pay-through client
+
+Every swap this SDK creates is atomic. Pay-through was not a hash-locked swap,
+so its client is gone:
+
+- TypeScript: the `kaleidoswap/pay-through` entry point with everything it
+  exported: `PayThroughClient`, `PayThroughApiError`, the `PayThrough*` types,
+  the `PAY_THROUGH_*` codes, `LightningNetwork`, `decodeBolt11` and
+  `bolt11Network`.
+- `Protocol` loses its pay-through value: `Protocol::PayThrough` in Rust,
+  `Protocol.PAY_THROUGH` in Python, its React Native equivalent, and
+  `"pay-through"` in TypeScript. No quote ever carried it.
+
+To pay out to an address from Lightning, create a reverse swap and claim it to
+that address (`createReverseSwap`, or a `KaleidoSwap` swap from Lightning). For
+a payout on Arkade, use the corridor (`kaleidoswap/arkade`). The `payout` field
+of a swap's status stays, because the maker's schema still has it.
+
 ### Added
 
 - Python and React Native: `CreateReverseRequest` and `CreateChainRequest`
