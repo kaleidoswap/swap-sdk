@@ -33,7 +33,7 @@ up to 31 RGB units; the submarine card reports 470 BTC sats.
 ## Run the SDK check
 
 ```sh
-BITCOIND_SKIP_DOWNLOAD=1 ELEMENTSD_SKIP_DOWNLOAD=1 cargo test --test rgb_contract
+cargo test --test rgb_contract
 ```
 
 ## Recapture

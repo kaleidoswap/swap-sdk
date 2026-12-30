@@ -185,14 +185,8 @@ tokio = { version = "1.43.0", features = ["rt", "macros"] }
 anyhow = "1.0.100"
 
 [target.'cfg(not(all(target_family = "wasm", target_os = "unknown")))'.dev-dependencies]
-bitcoind = { version = "0.36.0", features = ["25_0"] }
+bitcoind = "0.36.0"
 elementsd = "0.11.0"
-
-[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
-elementsd = { version = "0.11.0", features = ["22_1_1"] }
-
-[target.'cfg(all(target_os = "macos", any(target_arch = "x86_64", target_arch = "aarch64")))'.dev-dependencies]
-elementsd = { version = "0.11.0", features = ["22_1_1"] }
 
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dev-dependencies]
 wasm-bindgen-test = "0.3.50"

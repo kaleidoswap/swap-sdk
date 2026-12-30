@@ -1,19 +1,42 @@
 #![cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #![allow(dead_code)]
 
-use std::str::FromStr;
+use std::{str::FromStr, sync::Mutex};
 
 use bitcoind::{
     bitcoincore_rpc::{json::ScanTxOutRequest, Client, RpcApi},
     BitcoinD, Conf,
 };
 
-use elementsd::{downloaded_exe_path, ElementsD};
+use elementsd::ElementsD;
 
 use elements::{hex::DisplayHex, Address as EAddress, BlockHash};
 
 use bitcoin::{network::Network, Address, Amount, Txid};
 use serde_json::Value;
+
+/// Returns the node set in `env_var`, or a pinned release fetched on first use.
+fn node_exe(env_var: &str, node: &str) -> String {
+    if let Ok(exe) = std::env::var(env_var) {
+        return exe;
+    }
+    // Tests start in parallel; only the first one should download.
+    static FETCH: Mutex<()> = Mutex::new(());
+    let _guard = FETCH.lock().unwrap_or_else(|e| e.into_inner());
+    let root = env!("CARGO_MANIFEST_DIR");
+    let output = std::process::Command::new("sh")
+        .arg(format!("{root}/tests/test_framework/fetch-node.sh"))
+        .arg(node)
+        .arg(format!("{root}/target/test-nodes"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "could not fetch {node}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
 
 pub struct BtcTestFramework {
     bitcoind: BitcoinD,
@@ -28,10 +51,8 @@ impl BtcTestFramework {
         let mut conf = Conf::default();
 
         conf.args.push("-txindex=1");
-        let bitcoind = match std::env::var("BITCOIND_EXEC") {
-            Ok(exe) => BitcoinD::with_conf(&exe, &conf).unwrap(),
-            Err(_) => BitcoinD::from_downloaded_with_conf(&conf).unwrap(),
-        };
+        let exe = node_exe("BITCOIND_EXEC", "bitcoind");
+        let bitcoind = BitcoinD::with_conf(&exe, &conf).unwrap();
 
         // Generate initial 101 blocks
         let mining_address = bitcoind
@@ -113,11 +134,7 @@ impl LbtcTestFramework {
         let mut conf = elementsd::Conf::default();
         conf.0.args.push("-txindex=1");
 
-        let exe = match std::env::var("ELEMENTSD_EXEC") {
-            Ok(exe) => exe,
-            Err(_) => downloaded_exe_path().unwrap(),
-        };
-
+        let exe = node_exe("ELEMENTSD_EXEC", "elementsd");
         let elementsd = ElementsD::with_conf(&exe, &conf).unwrap();
 
         let tf = LbtcTestFramework { elementsd };
