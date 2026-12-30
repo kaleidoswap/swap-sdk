@@ -65,7 +65,6 @@ fn main() {
         TransactionResponse,
         TransactionOut,
         SwapEvent,
-        SwapPayoutStatus,
         GetSwapResponse,
         ClaimDetails,
         RefundDetails,

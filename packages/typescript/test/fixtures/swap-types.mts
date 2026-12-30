@@ -68,7 +68,6 @@ const chainResponse = await client.createChainSwap("signet", chain);
 const chainAmount: bigint = chainResponse.claimDetails.amount;
 const chainTimeout: number = chainResponse.claimDetails.timeoutBlockHeight;
 const status = await client.swap("id");
-const payoutReference: string | undefined = status.payout?.reference;
 const audit: unknown = status.events?.[0]?.data;
 const swaps: SwapRestoreResponse[] = await client.swapRestore("xpub", "m", 50);
 for (const swap of swaps) {

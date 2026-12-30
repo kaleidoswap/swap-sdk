@@ -633,33 +633,6 @@
         }
       }
     },
-    "PayoutStatus": {
-      "type": "object",
-      "required": [
-        "mode",
-        "destination"
-      ],
-      "properties": {
-        "destination": {
-          "type": "string"
-        },
-        "layer": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "mode": {
-          "type": "string"
-        },
-        "reference": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
     "RestoreClaimDetails": {
       "type": "object",
       "required": [
@@ -1238,16 +1211,6 @@
         },
         "paymentStatus": {
           "type": "string"
-        },
-        "payout": {
-          "oneOf": [
-            {
-              "$ref": "#/components/schemas/PayoutStatus"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "status": {
           "type": "string"
