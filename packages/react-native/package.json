@@ -149,7 +149,7 @@
   },
   "overrides": {
     "react-native-builder-bob": {
-      "glob": "^14.0.9"
+      "glob": "^15.0.5"
     }
   }
 }
