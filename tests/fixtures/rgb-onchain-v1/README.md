@@ -24,7 +24,7 @@ tests.
 ## Run the SDK check
 
 ```sh
-BITCOIND_SKIP_DOWNLOAD=1 ELEMENTSD_SKIP_DOWNLOAD=1 cargo test --test rgb_onchain_contract
+cargo test --test rgb_onchain_contract
 ```
 
 The TypeScript package replays the same file in `test/rgb-onchain.test.mjs`.
