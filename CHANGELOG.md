@@ -29,8 +29,10 @@ so its client is gone:
 
 To pay out to an address from Lightning, create a reverse swap and claim it to
 that address (`createReverseSwap`, or a `KaleidoSwap` swap from Lightning). For
-a payout on Arkade, use the corridor (`kaleidoswap/arkade`). The `payout` field
-of a swap's status stays, because the maker's schema still has it.
+a payout on Arkade, use the corridor (`kaleidoswap/arkade`).
+
+The `payout` field of a swap's status and its `SwapPayoutStatus` type are gone
+from every package: only pay-through orders carried them.
 
 ### Added
 

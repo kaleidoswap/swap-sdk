@@ -162,12 +162,6 @@ test("typed recovery/status DTOs preserve maker metadata and exact 64-bit intege
         data: { attempt: 2, certainty: "unknown" },
       },
     ],
-    payout: {
-      mode: "direct",
-      destination: "tb1p...",
-      layer: "bitcoin",
-      reference: "txid",
-    },
   };
   let requests = 0;
   const server = createServer(async (req, res) => {
@@ -202,7 +196,6 @@ test("typed recovery/status DTOs preserve maker metadata and exact 64-bit intege
     assert.equal(result.events[0].ts, 9007199254740993n);
     assert.equal(result.events[0].data.attempt, 2n);
     assert.equal(result.events[0].data.certainty, "unknown");
-    assert.deepEqual(result.payout, status.payout);
     assert.equal(result.failureReason, undefined);
     const beforeInvalidAmount = requests;
     await assert.rejects(

@@ -33,12 +33,6 @@ ENTRY = {
 STATUS = {
     "status": "transaction.mempool",
     "events": [{"kind": "payment_attempted", "ts": LARGE, "data": {"attempt": LARGE}}],
-    "payout": {
-        "mode": "direct",
-        "destination": "tb1pfixture",
-        "layer": "bitcoin",
-        "reference": "txid",
-    },
 }
 
 
@@ -64,7 +58,6 @@ class Maker(BaseHTTPRequestHandler):
 
 async def run(url):
     assert sdk.SwapEvent(kind="legacy_event", ts=1).data is None
-    assert sdk.SwapPayoutStatus(mode="direct", destination="address").layer is None
     client = sdk.SwapClient(url, None)
     (restored,) = await client.swap_restore("xpub", "m", None)
     assert restored.created_at == LARGE
@@ -74,7 +67,6 @@ async def run(url):
     assert restored.refund_details is None
     assert (await client.swap_restore_index("xpub", "m", None)).index == -1
     status = await client.get_swap("fixture")
-    assert status.payout.reference == "txid"
     assert status.events[0].ts == LARGE
     assert json.loads(status.events[0].data)["attempt"] == LARGE
 

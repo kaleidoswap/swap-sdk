@@ -3353,9 +3353,6 @@ pub struct GetSwapResponse {
     /// The swap's history, oldest first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub events: Option<Vec<SwapEvent>>,
-    /// Direct payout progress on maker pay-through swaps.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payout: Option<SwapPayoutStatus>,
 }
 
 /// An optional text field that reads a JSON string as itself, `null` as
@@ -3381,17 +3378,6 @@ mod string_or_json_text {
             Some(other) => Some(other.to_string()),
         })
     }
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-#[cfg_attr(feature = "typescript", ts(optional_fields))]
-pub struct SwapPayoutStatus {
-    pub mode: String,
-    pub destination: String,
-    pub layer: Option<String>,
-    pub reference: Option<String>,
 }
 
 #[cfg(test)]

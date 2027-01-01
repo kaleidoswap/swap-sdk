@@ -33,7 +33,6 @@ const names = {
   CreateChainResponse: "ChainCreateResponse",
   ChainSwapDetails: "ChainSwapDetailsResponse",
   GetSwapResponse: "SwapStatus",
-  SwapPayoutStatus: "PayoutStatus",
   SwapEvent: "SwapEventEntry",
   SwapRestoreResponse: "RestoredSwap",
   SwapRestoreType: "RestoredSwapType",

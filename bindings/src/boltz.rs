@@ -1135,18 +1135,6 @@ pub struct GetSwapResponse {
     /// The swap's history, oldest first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub events: Option<Vec<SwapEvent>>,
-    #[uniffi(default = None)]
-    pub payout: Option<SwapPayoutStatus>,
-}
-
-#[uniffi::remote(Record)]
-pub struct SwapPayoutStatus {
-    pub mode: String,
-    pub destination: String,
-    #[uniffi(default = None)]
-    pub layer: Option<String>,
-    #[uniffi(default = None)]
-    pub reference: Option<String>,
 }
 
 #[uniffi::remote(Enum)]

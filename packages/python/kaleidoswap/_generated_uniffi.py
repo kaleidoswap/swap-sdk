@@ -6519,8 +6519,6 @@ class GetSwapResponse:
     The swap's history, oldest first.
     """
 
-    payout: "typing.Optional[SwapPayoutStatus]"
-
     def __init__(
         self,
         *,
@@ -6533,7 +6531,6 @@ class GetSwapResponse:
         failure_reason: "typing.Optional[str]",
         failure_details: "typing.Optional[str]",
         events: "typing.Optional[typing.List[SwapEvent]]",
-        payout: "typing.Optional[SwapPayoutStatus]" = _DEFAULT,
     ):
         self.status = status
         self.zero_conf_rejected = zero_conf_rejected
@@ -6544,13 +6541,9 @@ class GetSwapResponse:
         self.failure_reason = failure_reason
         self.failure_details = failure_details
         self.events = events
-        if payout is _DEFAULT:
-            self.payout = None
-        else:
-            self.payout = payout
 
     def __str__(self):
-        return "GetSwapResponse(status={}, zero_conf_rejected={}, transaction={}, id={}, swap_type={}, payment_status={}, failure_reason={}, failure_details={}, events={}, payout={})".format(
+        return "GetSwapResponse(status={}, zero_conf_rejected={}, transaction={}, id={}, swap_type={}, payment_status={}, failure_reason={}, failure_details={}, events={})".format(
             self.status,
             self.zero_conf_rejected,
             self.transaction,
@@ -6560,7 +6553,6 @@ class GetSwapResponse:
             self.failure_reason,
             self.failure_details,
             self.events,
-            self.payout,
         )
 
     def __eq__(self, other):
@@ -6582,8 +6574,6 @@ class GetSwapResponse:
             return False
         if self.events != other.events:
             return False
-        if self.payout != other.payout:
-            return False
         return True
 
 
@@ -6600,7 +6590,6 @@ class _UniffiConverterTypeGetSwapResponse(_UniffiConverterRustBuffer):
             failure_reason=_UniffiConverterOptionalString.read(buf),
             failure_details=_UniffiConverterOptionalString.read(buf),
             events=_UniffiConverterOptionalSequenceTypeSwapEvent.read(buf),
-            payout=_UniffiConverterOptionalTypeSwapPayoutStatus.read(buf),
         )
 
     @staticmethod
@@ -6614,7 +6603,6 @@ class _UniffiConverterTypeGetSwapResponse(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.check_lower(value.failure_reason)
         _UniffiConverterOptionalString.check_lower(value.failure_details)
         _UniffiConverterOptionalSequenceTypeSwapEvent.check_lower(value.events)
-        _UniffiConverterOptionalTypeSwapPayoutStatus.check_lower(value.payout)
 
     @staticmethod
     def write(value, buf):
@@ -6627,7 +6615,6 @@ class _UniffiConverterTypeGetSwapResponse(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalString.write(value.failure_reason, buf)
         _UniffiConverterOptionalString.write(value.failure_details, buf)
         _UniffiConverterOptionalSequenceTypeSwapEvent.write(value.events, buf)
-        _UniffiConverterOptionalTypeSwapPayoutStatus.write(value.payout, buf)
 
 
 class HeightResponse:
@@ -11023,75 +11010,6 @@ class _UniffiConverterTypeSwapEvent(_UniffiConverterRustBuffer):
         _UniffiConverterOptionalTypeSwapEventData.write(value.data, buf)
 
 
-class SwapPayoutStatus:
-    mode: "str"
-    destination: "str"
-    layer: "typing.Optional[str]"
-    reference: "typing.Optional[str]"
-
-    def __init__(
-        self,
-        *,
-        mode: "str",
-        destination: "str",
-        layer: "typing.Optional[str]" = _DEFAULT,
-        reference: "typing.Optional[str]" = _DEFAULT,
-    ):
-        self.mode = mode
-        self.destination = destination
-        if layer is _DEFAULT:
-            self.layer = None
-        else:
-            self.layer = layer
-        if reference is _DEFAULT:
-            self.reference = None
-        else:
-            self.reference = reference
-
-    def __str__(self):
-        return (
-            "SwapPayoutStatus(mode={}, destination={}, layer={}, reference={})".format(
-                self.mode, self.destination, self.layer, self.reference
-            )
-        )
-
-    def __eq__(self, other):
-        if self.mode != other.mode:
-            return False
-        if self.destination != other.destination:
-            return False
-        if self.layer != other.layer:
-            return False
-        if self.reference != other.reference:
-            return False
-        return True
-
-
-class _UniffiConverterTypeSwapPayoutStatus(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        return SwapPayoutStatus(
-            mode=_UniffiConverterString.read(buf),
-            destination=_UniffiConverterString.read(buf),
-            layer=_UniffiConverterOptionalString.read(buf),
-            reference=_UniffiConverterOptionalString.read(buf),
-        )
-
-    @staticmethod
-    def check_lower(value):
-        _UniffiConverterString.check_lower(value.mode)
-        _UniffiConverterString.check_lower(value.destination)
-        _UniffiConverterOptionalString.check_lower(value.layer)
-        _UniffiConverterOptionalString.check_lower(value.reference)
-
-    @staticmethod
-    def write(value, buf):
-        _UniffiConverterString.write(value.mode, buf)
-        _UniffiConverterString.write(value.destination, buf)
-        _UniffiConverterOptionalString.write(value.layer, buf)
-        _UniffiConverterOptionalString.write(value.reference, buf)
-
-
 class SwapRecord:
     """
     The persisted record's fields worth showing. The record itself, which carries
@@ -14740,32 +14658,6 @@ class _UniffiConverterOptionalTypeRgbLock(_UniffiConverterRustBuffer):
             return None
         elif flag == 1:
             return _UniffiConverterTypeRgbLock.read(buf)
-        else:
-            raise InternalError("Unexpected flag byte for optional type")
-
-
-class _UniffiConverterOptionalTypeSwapPayoutStatus(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, value):
-        if value is not None:
-            _UniffiConverterTypeSwapPayoutStatus.check_lower(value)
-
-    @classmethod
-    def write(cls, value, buf):
-        if value is None:
-            buf.write_u8(0)
-            return
-
-        buf.write_u8(1)
-        _UniffiConverterTypeSwapPayoutStatus.write(value, buf)
-
-    @classmethod
-    def read(cls, buf):
-        flag = buf.read_u8()
-        if flag == 0:
-            return None
-        elif flag == 1:
-            return _UniffiConverterTypeSwapPayoutStatus.read(buf)
         else:
             raise InternalError("Unexpected flag byte for optional type")
 
@@ -21236,7 +21128,6 @@ __all__ = [
     "SubmarineSwapTxResp",
     "SwapAction",
     "SwapEvent",
-    "SwapPayoutStatus",
     "SwapRecord",
     "SwapRestoreIndexResponse",
     "SwapRestoreResponse",

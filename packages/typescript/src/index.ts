@@ -83,7 +83,6 @@ export type {
   TransactionResponse,
   TransactionOut,
   SwapEvent,
-  SwapPayoutStatus,
   GetSwapResponse,
   ClaimDetails,
   RefundDetails,

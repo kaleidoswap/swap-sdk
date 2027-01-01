@@ -214,8 +214,6 @@ ts: bigint,
  */
 data?: unknown, };
 
-export type SwapPayoutStatus = { mode: string, destination: string, layer?: string, reference?: string, };
-
 export type GetSwapResponse = { status: string, zeroConfRejected?: boolean, transaction?: TransactionResponse,
 /**
  * Everything below is optional: the KaleidoSwap maker serves all of it,
@@ -238,11 +236,7 @@ failureDetails?: string,
 /**
  * The swap's history, oldest first.
  */
-events?: Array<SwapEvent>,
-/**
- * Direct payout progress on maker pay-through swaps.
- */
-payout?: SwapPayoutStatus, };
+events?: Array<SwapEvent>, };
 
 export type ClaimDetails = {
 /**
